@@ -141,7 +141,7 @@
       // 각 모드가 짧게 울리고 모드 사이에 골이 생겨, 넓게 부풀리는 EQ보다 덜 답답한 나무 울림통 소리를 낸다.
       var bodyOut = actx.createGain();
       guitarBus.connect(bodyOut);
-      var bodyScale = appState.synthEngine === 'classic' ? 0 : (appState.acousticFx ? 1.0 : DRY_BODY_RATIO);
+      var bodyScale = appState.synthEngine === 'ks' ? (appState.acousticFx ? 1.0 : DRY_BODY_RATIO) : 0;
       bodyModes = BODY_MODES.map(function(m){
         var bp = actx.createBiquadFilter();
         bp.type = 'bandpass';
@@ -182,7 +182,7 @@
       wetGainNode.gain.setValueAtTime(wetGainNode.gain.value, now);
       wetGainNode.gain.linearRampToValueAtTime(on ? CONCERT_HALL_WET_GAIN : 0.0, now + 0.04);
     }
-    var bodyScale = appState.synthEngine === 'classic' ? 0 : (on ? 1.0 : DRY_BODY_RATIO);
+    var bodyScale = appState.synthEngine === 'ks' ? (on ? 1.0 : DRY_BODY_RATIO) : 0;
     bodyModes.forEach(function(m){
       m.gain.gain.cancelScheduledValues(now);
       m.gain.gain.setValueAtTime(m.gain.gain.value, now);
@@ -517,9 +517,19 @@
     return pos ? pos.str : null;
   }
 
+  function resolveSampledInstrument(engine){
+    if (typeof sampledInstrumentForEngine === 'function') return sampledInstrumentForEngine(engine);
+    return engine === 'sampled-piano' ? 'piano' : null;
+  }
+
   // 연습 시작 전에 곡에 나오는 음을 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰
   function warmKsCache(song){
-    if (appState.synthEngine === 'classic' || !song) return;
+    var sampledInst = resolveSampledInstrument(appState.synthEngine);
+    if (sampledInst){
+      if (typeof GuitarSampler !== 'undefined' && actx) GuitarSampler.preload(sampledInst, actx);
+      return;
+    }
+    if (appState.synthEngine !== 'ks' || !song) return;
     var capo = getSongCapo(song);
     var notes = {};
     function add(midi, art, str){
@@ -772,6 +782,53 @@
     return { out: noteOut, srcs: [o1, o2, o3], stopAt: stopAt, toneDuration:toneDuration };
   }
 
+  var SAMPLED_PIANO_GAIN = 0.52;
+
+  function buildSampledVoice(instrument, midi, t, dur, scale, isBass, artOrApo, isFx, exactDuration, hardStopAt, naturalDecay, strNo, glide){
+    if (typeof GuitarSampler === 'undefined') return null;
+    var sample = GuitarSampler.getSampleForNote(instrument, midi);
+    if (!sample || !sample.buffer) return null;
+    var art = ksArticulationKey(artOrApo);
+    exactDuration = !!exactDuration && !naturalDecay;
+    var baseRate = sample.playbackRate || 1;
+    var src = actx.createBufferSource();
+    src.buffer = sample.buffer;
+    if (glide){
+      src.playbackRate.setValueAtTime(baseRate * Math.pow(2, (glide.fromMidi - midi) / 12), t);
+      src.playbackRate.exponentialRampToValueAtTime(baseRate, t + glide.sec);
+    } else {
+      src.playbackRate.setValueAtTime(baseRate, t);
+    }
+
+    var g = actx.createGain();
+    var harmScale = art === 'harmonic' ? 0.72 : 1.0;
+    var peakGain = SAMPLED_PIANO_GAIN * harmScale * scale;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peakGain, t + 0.003);
+
+    var sampleDur = (src.buffer.duration || 0) / baseRate;
+    var stopAt;
+    if (naturalDecay){
+      var profile = getNaturalDecayProfile(midi, art, strNo);
+      var lifetime = sampleDur > 0 ? Math.min(sampleDur, profile.duration) : profile.duration;
+      if (lifetime > NATURAL_TAIL_FADE + 0.02){
+        var fadeStart = t + lifetime - NATURAL_TAIL_FADE;
+        g.gain.setValueAtTime(peakGain, fadeStart);
+        g.gain.linearRampToValueAtTime(0, t + lifetime);
+      }
+      stopAt = boundExactVoiceStop(t + lifetime, hardStopAt);
+    } else {
+      var relAt = exactDuration ? t + dur : t + Math.max(0.06, dur * 0.75);
+      g.gain.setTargetAtTime(0, relAt, isFx ? 0.06 : 0.035);
+      stopAt = sampleDur > 0 ? Math.min(t + sampleDur, relAt + 0.4) : relAt + 0.4;
+      if (exactDuration) stopAt = boundExactVoiceStop(stopAt, hardStopAt);
+    }
+    src.connect(g);
+    src.start(t);
+    src.stop(stopAt);
+    return { out: g, srcs: [src], stopAt: stopAt };
+  }
+
   // 클래식 기타 나일론 현 + 저음 권선현(Wound Bass) + 아포얀도(Apoyando) 음색 재생(표시 없는 음은 티란도)
   // strNum: 실제 탄현하는 줄 번호(1~6). 생략하면 1포지션 표준 운지로 추정
   function playGuitarNote(midi, durSec, when, gainScale, articulation, strNum, options){
@@ -792,9 +849,21 @@
     var hardStopAt = (exactDuration || naturalDecay) && options ? Number(options.hardStopAt) : NaN;
     var glide = options && options.glide && Number.isFinite(options.glide.fromMidi) && options.glide.sec > 0
       ? { fromMidi:options.glide.fromMidi, sec:options.glide.sec } : null;
-    var voice = appState.synthEngine === 'classic'
-      ? buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide)
-      : buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide);
+    var sampledInst = resolveSampledInstrument(appState.synthEngine);
+    var voice = null;
+    if (sampledInst){
+      voice = buildSampledVoice(sampledInst, midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
+      if (!voice){
+        if (typeof GuitarSampler !== 'undefined' && GuitarSampler.getStatus(sampledInst) === 'idle'){
+          GuitarSampler.preload(sampledInst, actx);
+        }
+        voice = buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
+      }
+    } else if (appState.synthEngine === 'classic'){
+      voice = buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
+    } else {
+      voice = buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide);
+    }
 
     // 같은 줄 재탄현 시 이 보이스만 독립적으로 끊을 수 있도록 엔벨로프 뒤에 별도 감쇠 게인을 둠
     var damp = actx.createGain();
@@ -853,7 +922,7 @@
   }
 
   function addSympatheticResonance(midi, t, scale, playedStr){
-    if (appState.synthEngine === 'classic') return;
+    if (appState.synthEngine !== 'ks') return;
     if (!appState.acousticFx || !(appState.sympAmount > 0)) return;
     var capo = curCapo();
     var f = 440 * Math.pow(2, (midi - 69) / 12);

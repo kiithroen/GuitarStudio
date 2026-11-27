@@ -2067,12 +2067,32 @@
     $('#guideSoundBtn').setAttribute('aria-pressed', String(appState.guideSound));
     $('#guideSoundBtn').setAttribute('data-active', String(appState.guideSound));
     $('#guideSoundBtn').textContent = appState.guideSound ? '가이드음' : '가이드음 끔';
-    var isKs = appState.synthEngine !== 'classic';
-    $('#engineBtn').setAttribute('data-active', String(isKs));
-    $('#engineBtn').textContent = isKs ? '기타' : '피아노';
-    $('#engineBtn').title = isKs
-      ? '기타 음원(Karplus-Strong 물리 모델) 사용 중 (클릭하면 피아노 음원으로 전환)'
-      : '피아노 음원(가이드 톤) 사용 중 (클릭하면 기타 음원으로 전환)';
+    var engineSelect = $('#engineSelect');
+    if (engineSelect){
+      engineSelect.value = appState.synthEngine;
+      var sampledInst = typeof sampledInstrumentForEngine === 'function' ? sampledInstrumentForEngine(appState.synthEngine) : null;
+      var sampleStatus = sampledInst && typeof GuitarSampler !== 'undefined' ? GuitarSampler.getStatus(sampledInst) : '';
+      if (sampleStatus){
+        engineSelect.setAttribute('data-sample-status', sampleStatus);
+      } else {
+        engineSelect.removeAttribute('data-sample-status');
+      }
+      if (appState.synthEngine === 'sampled-piano'){
+        if (sampleStatus === 'loading'){
+          engineSelect.title = '피아노 샘플 음원을 불러오는 중입니다';
+        } else if (sampleStatus === 'error'){
+          engineSelect.title = '피아노 샘플을 불러오지 못해 피아노 합성음으로 재생합니다';
+        } else if (sampleStatus === 'ready'){
+          engineSelect.title = '피아노 샘플 음원을 사용 중입니다';
+        } else {
+          engineSelect.title = '피아노 샘플 음원 (처음 재생 시 불러옵니다)';
+        }
+      } else if (appState.synthEngine === 'classic'){
+        engineSelect.title = '피아노 합성 음원(가이드 톤)을 사용 중입니다';
+      } else {
+        engineSelect.title = '기타 합성 음원(Karplus-Strong 물리 모델)을 사용 중입니다';
+      }
+    }
     if ($('#toggleFxBtn')){
       var isFx = !!appState.acousticFx;
       $('#toggleFxBtn').setAttribute('data-active', String(isFx));
@@ -2236,19 +2256,56 @@
     saveAppState();
   });
 
-  $('#engineBtn').addEventListener('click', function(){
-    appState.synthEngine = appState.synthEngine === 'classic' ? 'ks' : 'classic';
-    updateAudioFxRouting();
-    syncConsoleUI();
-    saveAppState();
-    // 두 음원 차이를 바로 비교할 수 있도록 정지 상태에서는 짧은 저음+멜로디 프리뷰 재생
-    if (!isPlaying && appState.guideSound){
-      ensureAudioCtx();
-      var now = actx.currentTime + 0.02;
-      playGuitarNote(45, 1.4, now, 1.12, null, 5);
-      playGuitarNote(64, 1.0, now + 0.014, 1.0, 'apoyando', 1);
-    }
-  });
+  function playEnginePreview(){
+    ensureAudioCtx();
+    var now = actx.currentTime + 0.02;
+    playGuitarNote(45, 1.4, now, 1.12, null, 5);
+    playGuitarNote(64, 1.0, now + 0.014, 1.0, 'apoyando', 1);
+  }
+
+  if ($('#engineSelect')){
+    $('#engineSelect').addEventListener('change', function(e){
+      var nextEngine = typeof SYNTH_ENGINES !== 'undefined' && SYNTH_ENGINES.indexOf(e.target.value) >= 0 ? e.target.value : 'ks';
+      appState.synthEngine = nextEngine;
+      updateAudioFxRouting();
+      syncConsoleUI();
+      saveAppState();
+      if (typeof e.target.blur === 'function') e.target.blur();
+      var sampledInst = typeof sampledInstrumentForEngine === 'function' ? sampledInstrumentForEngine(nextEngine) : null;
+      if (sampledInst && typeof GuitarSampler !== 'undefined'){
+        var needsLoad = !GuitarSampler.isReady(sampledInst);
+        if (!isPlaying && appState.guideSound){
+          ensureAudioCtx();
+          if (!needsLoad){
+            playEnginePreview();
+            return;
+          }
+          $('#phaseTxt').textContent = '피아노 샘플을 불러오는 중입니다…';
+          GuitarSampler.preload(sampledInst, actx).then(function(ok){
+            syncConsoleUI();
+            if (appState.synthEngine !== nextEngine) return;
+            if (!isPlaying && appState.guideSound){
+              $('#phaseTxt').textContent = ok
+                ? '피아노 샘플 준비 완료'
+                : '피아노 샘플을 불러오지 못해 피아노 합성음으로 재생합니다.';
+              playEnginePreview();
+            }
+          });
+        }
+        return;
+      }
+      // 음원 차이를 바로 비교할 수 있도록 정지 상태에서는 짧은 저음+멜로디 프리뷰 재생
+      if (!isPlaying && appState.guideSound){
+        playEnginePreview();
+      }
+    });
+  }
+
+  if (typeof GuitarSampler !== 'undefined' && typeof GuitarSampler.onStatusChange === 'function'){
+    GuitarSampler.onStatusChange(function(){
+      syncConsoleUI();
+    });
+  }
 
   if ($('#toggleFxBtn')){
     $('#toggleFxBtn').addEventListener('click', function(){
@@ -2832,11 +2889,13 @@
   // ---------- 음색 설정 모달 (울림통 공명 세기 · 공명현 세기)
   function syncToneUI(){
     var b = Math.round(appState.bodyAmount * 100), s = Math.round(appState.sympAmount * 100);
+    var isKs = appState.synthEngine === 'ks';
     $('#bodyAmountRange').value = b;
     $('#bodyAmountVal').textContent = b + '%';
     $('#sympAmountRange').value = s;
     $('#sympAmountVal').textContent = s ? s + '%' : '꺼짐';
-    $('#toneFxNote').hidden = !!appState.acousticFx;
+    if ($('#toneEngineNote')) $('#toneEngineNote').hidden = isKs;
+    $('#toneFxNote').hidden = !isKs || !!appState.acousticFx;
   }
   $('#toneOpenBtn').addEventListener('click', function(){
     syncToneUI();

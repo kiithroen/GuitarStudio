@@ -15,7 +15,8 @@
 | `src/parser.js` | `parseScore`, 음·화음·운지 파싱, 카포와 실음 계산 |
 | `src/score-drafts.js` | 곡별 메모리 임시 악보·수정 초안과 원본 되돌리기 |
 | `src/score.js` | 화면의 박자·음가·음이름 표시 |
-| `src/audio.js` | KS/classic 합성기와 재생음 수명 관리 |
+| `src/sampler.js` | 피아노 샘플 지연 로딩, CacheStorage 캐시와 최근접 음표 조회(`GuitarSampler`) |
+| `src/audio.js` | KS/classic 합성기·샘플 보이스와 재생음 수명 관리 |
 | `src/guide.js` | 구조화 악보의 재생 이벤트 생성·예약 |
 | `src/image-analysis.js` | 이미지의 마디 경계 후보 분석 |
 | `src/fretboard.js` | 지판 미리듣기와 코드 카드 표시 |

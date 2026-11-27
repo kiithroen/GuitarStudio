@@ -10,6 +10,8 @@
   }
   var CLICK_MODES = ['all', 'countin', 'off']; // 메트로놈 클릭: 'all' 카운트인+재생 내내 / 'countin' 카운트인만(시작할 때와 구간 반복으로 돌아갈 때, 규칙은 app.js 의 countInBeatPositions) / 'off' 카운트인 없이 바로 시작
   var TEMPO_RAMP_STEPS = [0, 3, 5, 10]; // 템포 올림 폭: 0(끔), +3, +5, +10 BPM (매 1바퀴 완주마다 상승)
+  var SYNTH_ENGINES = ['ks', 'classic', 'sampled-piano']; // 가이드 음원: 'ks' 기타 물리 모델 / 'classic' 피아노 합성음 / 'sampled-piano' 피아노 샘플
+  function sampledInstrumentForEngine(engine){ return engine === 'sampled-piano' ? 'piano' : null; }
   var BPM_MIN = 30, BPM_MAX = 240, DEFAULT_BPM = 64;
   function clampBpm(v, fallback){
     return Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(Number(v) || fallback || DEFAULT_BPM)));
@@ -49,7 +51,7 @@
   appState.vol = normalizeVolume(appState.vol, 0.55, 2);
   appState.guitarVol = normalizeVolume(appState.guitarVol, 1, 1);
   if (typeof appState.audioOffsetMs !== 'number') appState.audioOffsetMs = 0;
-  if (appState.synthEngine !== 'classic') appState.synthEngine = 'ks'; // 기타 음원: 'ks' 물리 모델 / 'classic' 기존 합성음
+  if (SYNTH_ENGINES.indexOf(appState.synthEngine) < 0) appState.synthEngine = 'ks'; // 가이드 음원 기본값은 기타(KS)
   if (typeof appState.bodyAmount !== 'number') appState.bodyAmount = 1.0; // 울림통 공명 세기 (0~2, 1이 기본)
   if (typeof appState.sympAmount !== 'number') appState.sympAmount = 1.0; // 공명현 세기 (0~2, 0이면 꺼짐)
   if (['tab', 'both', 'staff', 'card'].indexOf(appState.scoreView) < 0) appState.scoreView = 'tab'; // 악보 보기 모드: 'tab' 6현 타브(기본) / 'both' 타브+오선 / 'staff' 오선 / 'card' 박자 카드

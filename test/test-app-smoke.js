@@ -322,16 +322,34 @@ function testTempoRampNormalization(){
   assert.deepEqual(loadState({ tempoTargets: { a: 90, b: 10, c: 999, d: 'bad', '': 80 } }).targets, { a: 90, b: 30, c: 240 }, 'tempoTargets clamps valid entries and drops invalid ones');
 }
 
+function testSynthEngineNormalization(){
+  function loadedEngine(saved){
+    const store = { 'gs.state': JSON.stringify(saved) };
+    const sb = {
+      console, document: {}, Math, JSON, Date, Promise, Object, Array, Number, String, Map, Set,
+      localStorage: { getItem(key){ return key in store ? store[key] : null; }, setItem(){}, removeItem(){} }
+    };
+    sb.window = sb;
+    const ctx = vm.createContext(sb);
+    for (const script of ['src/storage.js', 'src/app-state.js']) vm.runInContext(fs.readFileSync(path.join(root, script), 'utf8'), ctx, { filename: script });
+    return vm.runInContext('appState.synthEngine', ctx);
+  }
+  for (const engine of ['ks', 'classic', 'sampled-piano']) assert.equal(loadedEngine({ synthEngine: engine }), engine, 'saved synthEngine ' + engine + ' survives reload');
+  assert.equal(loadedEngine({ synthEngine: 'unknown' }), 'ks', 'invalid synthEngine falls back to ks');
+  assert.equal(loadedEngine({}), 'ks', 'missing synthEngine defaults to ks');
+}
+
 async function main(){
   testScoreViewNormalization();
   testVolumeNormalization();
   testTempoRampNormalization();
+  testSynthEngineNormalization();
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   document.querySelector('#storageStatus');
   const scriptTags = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   const scripts = scriptTags.map(src => src.split('?')[0]);
-  assert.deepEqual(scripts, ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js']);
-  assert.ok(scriptTags.every(src => src.endsWith('?v=chord-label-1')), 'every app script uses the shared revision');
+  assert.deepEqual(scripts, ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/sampler.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js']);
+  assert.ok(scriptTags.every(src => src.endsWith('?v=sampled-piano-1')), 'every app script uses the shared revision');
   for (const id of ['editInInputBtn', 'resetScoreDraftBtn', 'scoreDraftStatus', 'copyCurSongTsvBtn']){
     assert.match(html, new RegExp('id="' + id + '"'), 'draft UI includes #' + id);
   }
@@ -1165,6 +1183,42 @@ async function main(){
   assert.equal(elements.get('measuresGrid').querySelectorAll('.tab-fret-pill').length, 0, 'card view creates no TAB pills');
   assert.equal(elements.get('measuresGrid').querySelectorAll('.active-sub').length, 0, 'card view marks no .active-sub');
   context.allSongs.pop();
+
+  // 음원 드롭박스(#engineSelect) 전환·저장 및 #toneModal 비-KS 안내 검증 (부팅 시 샘플 네트워크 요청 없음)
+  {
+    assert.match(html, /id="engineSelect"/, 'index.html includes #engineSelect dropdown');
+    assert.doesNotMatch(html, /id="engineBtn"/, 'legacy #engineBtn button is replaced');
+    assert.equal(context.GuitarSampler.getStatus('piano'), 'idle', 'booting does not eagerly load piano samples');
+    const engineSelect = elements.get('engineSelect');
+    assert.equal(engineSelect.value, 'ks', 'default synthEngine select value is ks');
+    const prevGuide = context.appState.guideSound;
+    context.appState.guideSound = false;
+    try {
+      engineSelect.value = 'sampled-piano';
+      await engineSelect.dispatch('change');
+      assert.equal(context.appState.synthEngine, 'sampled-piano', 'engineSelect change updates appState.synthEngine');
+      assert.equal(JSON.parse(localValues.get('gs.state')).synthEngine, 'sampled-piano', 'synthEngine persists to gs.state');
+      await elements.get('toneOpenBtn').click();
+      assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for non-KS engine');
+      assert.equal(elements.get('toneFxNote').hidden, true, '#toneFxNote hides for non-KS engine');
+
+      engineSelect.value = 'classic';
+      await engineSelect.dispatch('change');
+      await elements.get('toneOpenBtn').click();
+      assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for classic engine');
+
+      engineSelect.value = 'ks';
+      await engineSelect.dispatch('change');
+      await elements.get('toneOpenBtn').click();
+      assert.equal(elements.get('toneEngineNote').hidden, true, '#toneEngineNote hides when ks engine is active');
+      await elements.get('closeToneBtn').click();
+    } finally {
+      context.appState.guideSound = prevGuide;
+      context.appState.synthEngine = 'ks';
+      context.syncConsoleUI();
+      context.saveAppState();
+    }
+  }
 
   process.stdout.write('Result: app VM smoke passed (versioned scripts, hand-off to score input and back, image-only persistence, fallback boot)\n');
 }

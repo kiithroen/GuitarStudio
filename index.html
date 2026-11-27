@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Newsreader:ital,wght@1,400&family=Noto+Music&display=swap">
-<link rel="stylesheet" href="src/base.css?v=chord-label-1">
+<link rel="stylesheet" href="src/base.css?v=sampled-piano-1">
 <style>
 #sheetLoadStatus{margin-top:8px;padding:7px 11px;border-radius:8px;border:1px solid var(--off);background:var(--off-soft);color:var(--off);font-weight:600}
 
@@ -59,6 +59,10 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);height:20px}
 .fx-toggle{height:22px;padding:0 7px;border-radius:6px;border:1px solid var(--d-line);background:var(--d-bg);color:var(--d-muted);font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s}
 .fx-toggle[data-active="true"]{border-color:var(--d-ok);background:rgba(98,212,145,.12);color:var(--d-ok)}
 .fx-toggle[data-active="false"]{border-color:var(--d-line);background:var(--d-bg);color:var(--d-muted)}
+.fx-select{height:22px;padding:0 5px;border-radius:6px;border:1px solid var(--d-line);background:var(--d-bg);color:var(--d-fg);font-size:11px;font-weight:600;max-width:100%;min-width:0;cursor:pointer}
+.fx-select[data-sample-status="loading"]{border-color:var(--d-near);color:var(--d-near)}
+.fx-select[data-sample-status="ready"]{border-color:var(--d-ok);color:var(--d-ok)}
+.fx-select[data-sample-status="error"]{border-color:var(--d-off);color:var(--d-off)}
 #bpmResetBtn{height:22px;background:var(--d-bg);border-color:var(--d-line);color:var(--d-muted);transition:border-color .15s,color .15s,background-color .15s}
 #bpmResetBtn:hover{border-color:var(--d-fg);color:var(--d-fg)}
 #bpmResetBtn.active{background:rgba(98,212,145,.14);border-color:var(--d-ok);color:var(--d-ok);font-weight:600}
@@ -514,7 +518,11 @@ body.practice-compact .fretboard{
           <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
             <button type="button" class="fx-toggle" id="tapTempoBtn" title="박자에 맞춰 두 번 이상 연속으로 누르면 템포(BPM)를 맞춥니다">탭</button>
             <button type="button" class="btn sm" id="bpmResetBtn" style="height:22px;padding:0 7px;font-size:11px" title="이 악보의 기본 권장 BPM으로 초기화합니다">기본 BPM (<span id="defaultBpmTxt">64</span>)</button>
-            <button type="button" class="fx-toggle" id="engineBtn" data-active="true">기타</button>
+            <select id="engineSelect" class="fx-select" aria-label="가이드 음원 선택">
+              <option value="ks">기타 (합성)</option>
+              <option value="classic">피아노 (합성)</option>
+              <option value="sampled-piano">피아노 (샘플)</option>
+            </select>
             <button type="button" class="fx-toggle" id="toggleFxBtn" data-active="true" title="리버브·바디공명·긴 서스테인 특수효과 토글 (단축키: F)">콘서트홀</button>
             <button type="button" class="fx-toggle" id="guideSoundBtn" data-active="true" aria-pressed="true" title="앱의 기타 연주 소리를 끄고 메트로놈만 들으며 내 실제 기타로 연습합니다 (단축키: G)">가이드음</button>
           </div>
@@ -749,6 +757,9 @@ body.practice-compact .fretboard{
       <h2 id="toneTitle">음색 설정</h2>
       <button type="button" class="btn sm" id="closeToneBtn">닫기</button>
     </div>
+    <div id="toneEngineNote" hidden style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <span class="hint">울림통 공명과 공명현은 기타 (합성) 음원에서만 적용됩니다.</span>
+    </div>
     <div id="toneFxNote" hidden style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <span class="hint">드라이 모드에서는 울림통·공명현 효과가 비활성화됩니다.</span>
       <button type="button" class="btn sm primary" id="toneFxOnBtn">콘서트홀 켜기</button>
@@ -960,25 +971,26 @@ body.practice-compact .fretboard{
   </div>
 </div>
 
-<script src="src/storage.js?v=chord-label-1"></script>
-<script src="src/app-state.js?v=chord-label-1"></script>
-<script src="src/notation.js?v=chord-label-1"></script>
-<script src="src/rhythm.js?v=chord-label-1"></script>
-<script src="src/parser.js?v=chord-label-1"></script>
-<script src="src/staff-layout.js?v=chord-label-1"></script>
-<script src="src/staff-svg.js?v=chord-label-1"></script>
-<script src="src/score-drafts.js?v=chord-label-1"></script>
-<script src="src/score.js?v=chord-label-1"></script>
-<script src="src/audio.js?v=chord-label-1"></script>
-<script src="src/guide.js?v=chord-label-1"></script>
-<script src="src/image-analysis.js?v=chord-label-1"></script>
-<script src="src/fretboard.js?v=chord-label-1"></script>
-<script src="src/score-ui.js?v=chord-label-1"></script>
-<script src="src/sheets.js?v=chord-label-1"></script>
-<script src="src/score-prompt.js?v=chord-label-1"></script>
+<script src="src/storage.js?v=sampled-piano-1"></script>
+<script src="src/app-state.js?v=sampled-piano-1"></script>
+<script src="src/notation.js?v=sampled-piano-1"></script>
+<script src="src/rhythm.js?v=sampled-piano-1"></script>
+<script src="src/parser.js?v=sampled-piano-1"></script>
+<script src="src/staff-layout.js?v=sampled-piano-1"></script>
+<script src="src/staff-svg.js?v=sampled-piano-1"></script>
+<script src="src/score-drafts.js?v=sampled-piano-1"></script>
+<script src="src/score.js?v=sampled-piano-1"></script>
+<script src="src/sampler.js?v=sampled-piano-1"></script>
+<script src="src/audio.js?v=sampled-piano-1"></script>
+<script src="src/guide.js?v=sampled-piano-1"></script>
+<script src="src/image-analysis.js?v=sampled-piano-1"></script>
+<script src="src/fretboard.js?v=sampled-piano-1"></script>
+<script src="src/score-ui.js?v=sampled-piano-1"></script>
+<script src="src/sheets.js?v=sampled-piano-1"></script>
+<script src="src/score-prompt.js?v=sampled-piano-1"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="src/score-editor.js?v=chord-label-1"></script>
-<script src="src/gdrive.js?v=chord-label-1"></script>
-<script src="src/app.js?v=chord-label-1"></script>
+<script src="src/score-editor.js?v=sampled-piano-1"></script>
+<script src="src/gdrive.js?v=sampled-piano-1"></script>
+<script src="src/app.js?v=sampled-piano-1"></script>
 </body>
 </html>
