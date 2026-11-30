@@ -18,9 +18,9 @@ async function testConcertHallOfflineRender(client){
     var saved = { actx:window.actx, outGain:window.outGain, clickBus:window.clickBus, guitarBus:window.guitarBus,
       dryGainNode:window.dryGainNode, wetGainNode:window.wetGainNode, reverbNode:window.reverbNode,
       bodyModes:window.bodyModes, trackedGuideVoices:window.trackedGuideVoices, stringVoices:window.stringVoices,
-      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine };
+      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount };
     async function renderAt(engine, midi, duration, wet, dry, hardStopAt){
-      appState.acousticFx = wet > 0; appState.bodyAmount = 0; appState.sympAmount = 0; appState.synthEngine = engine;
+      appState.acousticFx = wet > 0; appState.bodyAmount = 0; appState.sympAmount = 0;
       var rate = 48000, ctx = new OfflineAudioContext(2, rate * 3.2, rate), sourceStops = [];
       ctx.resume = function(){ return Promise.resolve(); };
       var originalCreateBufferSource = ctx.createBufferSource.bind(ctx);
@@ -42,7 +42,7 @@ async function testConcertHallOfflineRender(client){
       return { tailRms:rms(1.01,1.8), lateRms:rms(0.516,1.0), earlyRms:rms(0.11,0.45), peak:peak, sourceStops:sourceStops };
     }
     async function renderRomance(engine, hall, song){
-      appState.acousticFx=hall; appState.bodyAmount=0; appState.sympAmount=0; appState.synthEngine=engine;
+      appState.acousticFx=hall; appState.bodyAmount=0; appState.sympAmount=0; 
       var rate=48000, ctx=new OfflineAudioContext(2,rate*6,rate); ctx.resume=function(){ return Promise.resolve(); };
       window.actx=ctx; window.outGain=null; window.clickBus=null; window.guitarBus=null;
       window.dryGainNode=null; window.wetGainNode=null; window.reverbNode=null; window.bodyModes=[];
@@ -65,7 +65,7 @@ async function testConcertHallOfflineRender(client){
       return {engine:engine,fx:hall?'hall':'dry',peak:peak,rms:Math.sqrt(sum/count),eventCount:scheduledEventCount};
     }
     async function renderIsolatedPart(engine, event, duration, slotDuration, slotsPerBar, startTime, windowStart, windowEnd, naturalDecay){
-      appState.acousticFx=false; appState.bodyAmount=0; appState.sympAmount=0; appState.synthEngine=engine;
+      appState.acousticFx=false; appState.bodyAmount=0; appState.sympAmount=0; 
       var rate=48000, ctx=new OfflineAudioContext(2,rate*4.5,rate), sourceStops=[];
       ctx.resume=function(){ return Promise.resolve(); };
       var originalCreateBufferSource=ctx.createBufferSource.bind(ctx);
@@ -104,7 +104,7 @@ async function testConcertHallOfflineRender(client){
         ctx.createOscillator=function(){var source=originalOscillator(),stop=source.stop.bind(source),id=++sourceId;source.stop=function(time){sourceStops.push(time);sourceStopEvents.push({id:id,kind:'oscillator',time:time});return stop(time);};return source;};
         window.actx=ctx;window.outGain=null;window.clickBus=null;window.guitarBus=null;window.dryGainNode=null;window.wetGainNode=null;
         window.reverbNode=null;window.bodyModes=[];window.trackedGuideVoices=[];window.stringVoices={};
-        appState.acousticFx=false;appState.bodyAmount=0;appState.sympAmount=0;appState.synthEngine=engine;ensureAudioCtx();
+        appState.acousticFx=false;appState.bodyAmount=0;appState.sympAmount=0;ensureAudioCtx();
         dryGainNode.gain.value=0.88;wetGainNode.gain.value=0;
         var startTime=0.1;
         if(loopSlots==null){
@@ -123,7 +123,7 @@ async function testConcertHallOfflineRender(client){
     }
     async function renderChord(engine, chord, wet, amount){
       amount = amount == null ? 1 : amount;
-      appState.acousticFx=wet; appState.bodyAmount=amount; appState.sympAmount=amount; appState.synthEngine=engine;
+      appState.acousticFx=wet; appState.bodyAmount=amount; appState.sympAmount=amount; 
       var rate=48000, ctx=new OfflineAudioContext(2,rate*2.5,rate); ctx.resume=function(){ return Promise.resolve(); };
       window.actx=ctx; window.outGain=null; window.clickBus=null; window.guitarBus=null;
       window.dryGainNode=null; window.wetGainNode=null; window.reverbNode=null; window.bodyModes=[];
@@ -139,7 +139,7 @@ async function testConcertHallOfflineRender(client){
     }
     var result, matrix=[];
     try {
-      for(var engine of ['ks','classic']) for(var duration of [0.125,0.5,1.5]) for(var wetMode of [false,true]){
+      for(var engine of ['ks']) for(var duration of [0.125,0.5,1.5]) for(var wetMode of [false,true]){
         var item=await renderAt(engine,64,duration,wetMode?CONCERT_HALL_WET_GAIN:0,wetMode?0:0.88);
         matrix.push({engine:engine,duration:duration,fx:wetMode,peak:item.peak,earlyRms:item.earlyRms,tailRms:item.tailRms,sourceCount:item.sourceStops.length,
           maxSourceStop:item.sourceStops.length?Math.max.apply(null,item.sourceStops):null,sourceStops:item.sourceStops});
@@ -147,16 +147,14 @@ async function testConcertHallOfflineRender(client){
       var dry = await renderAt('ks',64,0.5,0,0.88);
       var hall = await renderAt('ks',64,0.5,CONCERT_HALL_WET_GAIN,0);
       var forced = await renderAt('ks',64,1.5,0,0.88,0.5);
-      var forcedClassic = await renderAt('classic',64,1.5,0,0.88,0.5);
       result = { matrix:matrix, dry:dry, hall:hall, forced:forced, gain:CONCERT_HALL_WET_GAIN,
-        forcedClassic:forcedClassic,
         tailRatio:hall.tailRms/(await renderAt('ks',64,0.5,0.18,0)).tailRms,
         chords:[] };
-      for(var engine of ['ks','classic']) for(var chordWet of [false,true]){
+      for(var engine of ['ks']) for(var chordWet of [false,true]){
         result.chords.push(await renderChord(engine,[40,47,52,55,59,64],chordWet));
         result.chords.push(await renderChord(engine,[41,48,53,57,60,65],chordWet));
       }
-      for(var engine of ['ks','classic']){
+      for(var engine of ['ks']){
         result.chords.push(await renderChord(engine,[40,47,52,55,59,64],true,2));
         result.chords.push(await renderChord(engine,[41,48,53,57,60,65],true,2));
       }
@@ -167,7 +165,7 @@ async function testConcertHallOfflineRender(client){
         lv6Events=lv6Events.concat(getBeatGuideEvents(beat,{startTime:0.1+index*lv6SlotDuration,slotDuration:lv6SlotDuration,measures:lv6.measures}));
       });
       var lv6Renders=[];
-      for(var engine of ['ks','classic']) for(var hallMode of [false,true]){
+      for(var engine of ['ks']) for(var hallMode of [false,true]){
         lv6Renders.push(await renderRomance(engine,hallMode,lv6));
       }
       var lv6BassEvent=lv6Events.find(function(event){return event.note.midi===40;});
@@ -186,7 +184,7 @@ async function testConcertHallOfflineRender(client){
       if(!Number.isFinite(lv6BassNextStart)) throw new Error('Lv.6 opening bass has no later same-string attack for its natural-tail comparison');
       var lv6BassWindowEnd=lv6BassStart+(lv6BassNextStart-lv6BassPart.startUnits)/GuitarRhythm.UNITS_PER_SLOT*lv6SlotDuration-0.05;
       var lv6BassComparison=[];
-      for(var bassEngine of ['ks','classic']){
+      for(var bassEngine of ['ks']){
         var gated=await renderIsolatedPart(bassEngine,lv6BassEvent,lv6BassNominalDuration,lv6SlotDuration,Number(lv6.beats),lv6BassStart,null,lv6BassWindowEnd,false);
         var natural=await renderIsolatedPart(bassEngine,lv6BassEvent,lv6BassNominalDuration,lv6SlotDuration,Number(lv6.beats),lv6BassStart,gated.windowStart,lv6BassWindowEnd,true);
         lv6BassComparison.push({engine:bassEngine,nominalDuration:lv6BassNominalDuration,sourceDurationUnits:Number(lv6BassPart.durationUnits),
@@ -218,16 +216,12 @@ async function testConcertHallOfflineRender(client){
         var nextAt=start+slotsUntilNext*lv6SlotDuration, windowEnd=nextAt-0.02;
         var gate=await renderIsolatedPart('ks',m9Target.event,m9Target.event.duration,lv6SlotDuration,slotsUntilNext,start,null,windowEnd,false);
         var natural=await renderIsolatedPart('ks',m9Target.event,m9Target.event.duration,lv6SlotDuration,slotsUntilNext,start,gate.windowStart,windowEnd,true);
-        var classicGate=await renderIsolatedPart('classic',m9Target.event,m9Target.event.duration,lv6SlotDuration,slotsUntilNext,start,null,windowEnd,false);
-        var classicNatural=await renderIsolatedPart('classic',m9Target.event,m9Target.event.duration,lv6SlotDuration,slotsUntilNext,start,classicGate.windowStart,windowEnd,true);
         m9Comparisons.push({midi:note.midi,str:note.str,durationUnits:sourcePart.durationUnits,sourceStartUnits:sourcePart.startUnits,duration:m9Target.event.duration,
           nextSameStringUnits:nextStart,nextAt:nextAt,ks:{windowStart:gate.windowStart,windowEnd:windowEnd,gatedRms:gate.windowRms,naturalRms:natural.windowRms,
-            peak:natural.peak,sourceStops:gate.sourceStops},
-          classic:{windowStart:classicGate.windowStart,windowEnd:windowEnd,gatedRms:classicGate.windowRms,naturalRms:classicNatural.windowRms,
-            peak:classicNatural.peak,sourceStops:classicGate.sourceStops}});
+            peak:natural.peak,sourceStops:gate.sourceStops}});
       }
       var naturalBoundaries=[];
-      for(var boundaryEngine of ['ks','classic']) naturalBoundaries.push(await renderNaturalBoundaries(boundaryEngine));
+      for(var boundaryEngine of ['ks']) naturalBoundaries.push(await renderNaturalBoundaries(boundaryEngine));
       result.naturalBoundaries=naturalBoundaries;
       result.lv6FirstMeasure={id:lv6.id,bpm:lv6.bpm,events:lv6Events.map(function(event){return {
         midi:event.note.midi,when:event.when,duration:event.duration,gain:event.gain,articulation:event.articulation,str:event.str
@@ -247,25 +241,23 @@ async function testConcertHallOfflineRender(client){
       window.reverbNode=saved.reverbNode; window.bodyModes=saved.bodyModes;
       window.trackedGuideVoices=saved.trackedGuideVoices; window.stringVoices=saved.stringVoices;
       appState.acousticFx=saved.acousticFx; appState.bodyAmount=saved.bodyAmount;
-      appState.sympAmount=saved.sympAmount; appState.synthEngine=saved.synthEngine;
+      appState.sympAmount=saved.sympAmount;
     }
     result.restored = window.actx===saved.actx && window.outGain===saved.outGain && window.guitarBus===saved.guitarBus &&
       window.wetGainNode===saved.wetGainNode && appState.acousticFx===saved.acousticFx &&
-      appState.bodyAmount===saved.bodyAmount && appState.sympAmount===saved.sympAmount && appState.synthEngine===saved.synthEngine;
+      appState.bodyAmount===saved.bodyAmount && appState.sympAmount===saved.sympAmount;
     return result;
   })()`);
   assert.equal(render.gain, 0.35, 'offline render uses the production wet gain');
   assert.equal(render.restored, true, 'offline measurement restores the live AudioContext graph and app settings');
   assert.ok(render.dry.tailRms < 1e-8, 'dry KS render is silent after the natural release bound');
   assert.ok(render.hall.tailRms > 0, 'hall KS render has a real post-note-off convolver tail');
-  assert.ok(render.matrix.every(function(item){ return item.earlyRms > 0; }), 'KS and classic actual audio graphs render audible nonzero samples');
+  assert.ok(render.matrix.every(function(item){ return item.earlyRms > 0; }), 'KS actual audio graphs render audible nonzero samples');
   assert.ok(Math.abs(render.tailRatio / (0.35 / 0.18) - 1) < 0.05, 'isolated wet tail RMS follows the wet-gain ratio within 5%');
-  assert.ok(render.matrix.every(function(item){ return item.peak < 1 && item.maxSourceStop <= 0.1 + item.duration + 0.4 + 1e-6; }), 'KS/classic, hall/dry, and .125/.5/1.5s renders stay below full scale and natural release bound');
+  assert.ok(render.matrix.every(function(item){ return item.peak < 1 && item.maxSourceStop <= 0.1 + item.duration + 0.4 + 1e-6; }), 'KS hall/dry .125/.5/1.5s renders stay below full scale and natural release bound');
   assert.ok(render.forced.sourceStops.length === 1 && Math.abs(render.forced.sourceStops[0] - 0.515) < 1e-6, 'hard loop boundary stops KS direct source within 15ms');
   assert.ok(render.forced.lateRms < 1e-8, 'hard loop boundary render is silent after its 15ms cutoff');
-  assert.ok(render.forcedClassic.sourceStops.length === 1 && Math.abs(render.forcedClassic.sourceStops[0] - 0.515) < 1e-6, 'hard loop boundary stops the classic piano source within 15ms');
-  assert.ok(render.forcedClassic.lateRms < 1e-8, 'hard loop boundary render is silent for classic output after its 15ms cutoff');
-  assert.ok(render.chords.every(function(chord){ return chord.peak < 1 && chord.activeRms > 0; }), 'valid six-string Em/F chords render for KS/classic with dry/hall routing and body/sympathetic amount 1 or 2, without clipping');
+  assert.ok(render.chords.every(function(chord){ return chord.peak < 1 && chord.activeRms > 0; }), 'valid six-string Em/F chords render for KS with dry/hall routing and body/sympathetic amount 1 or 2, without clipping');
   assert.equal(render.lv6FirstMeasure.id, 'builtin-lv6-romance-full', 'offline render uses the actual Lv.6 built-in score');
   assert.equal(render.lv6FirstMeasure.events.length, 10, 'Lv.6 first measure guide emits bass, melody, and inner voice notes');
   assert.deepEqual(render.lv6FirstMeasure.events.slice(0, 2).map(function(event){return [event.midi,event.gain,event.articulation,event.str];}),
@@ -281,21 +273,19 @@ async function testConcertHallOfflineRender(client){
   assert.ok(Math.abs(lv6BassEvent.duration - render.lv6FirstMeasure.bassDurationUnits / 12 * 60 / render.lv6FirstMeasure.bpm) < 1e-9 &&
     Math.abs(lv6MelodyEvent.duration - lv6BassEvent.duration) < 1e-9,
     'Lv.6 chord event durations convert the common parsed part units through the song tempo');
-  assert.equal(render.lv6FirstMeasure.bassComparison.length, 2, 'isolated Romance bass comparison covers both existing synth engines');
+  assert.equal(render.lv6FirstMeasure.bassComparison.length, 1, 'isolated Romance bass comparison renders the KS voice');
   assert.ok(render.lv6FirstMeasure.bassComparison.every(function(item){return item.sourceDurationUnits > 0 &&
     item.windowStart > Math.max.apply(null,item.gatedSourceStops) && item.windowEnd < 0.1 + item.nextSameStringUnits / render.lv6FirstMeasure.unitsPerSlot * 60 / render.lv6FirstMeasure.bpm &&
     item.windowEnd > item.windowStart && item.gatedWindowRms < 1e-8 && item.naturalWindowRms > 1e-8 && item.naturalPeak < 1;}),
-    'KS and classic keep a short subdivision E2 ringing after its legacy gate and before the next same-string attack');
+    'KS keeps a short subdivision E2 ringing after its legacy gate and before the next same-string attack');
   assert.equal(render.lv6FirstMeasure.m9Comparisons.length, 2, 'actual measure 9 inner-note isolation covers F#4 and D#4');
   assert.deepEqual(render.lv6FirstMeasure.m9Comparisons.map(function(item){return [item.midi,item.str];}), [[66,2],[63,3]],
     'm9 sustain window targets parsed F#4 on string 2 and D#4 on string 3');
   assert.ok(render.lv6FirstMeasure.m9Comparisons.every(function(item){return item.durationUnits === render.lv6FirstMeasure.durationUnits.inners[0] &&
-    item.ks.windowStart > Math.max.apply(null,item.ks.sourceStops) && item.classic.windowStart > Math.max.apply(null,item.classic.sourceStops) &&
-    item.ks.windowEnd < item.nextAt && item.classic.windowEnd < item.nextAt && item.ks.windowEnd > item.ks.windowStart &&
-    item.classic.windowEnd > item.classic.windowStart && item.ks.gatedRms < 1e-8 && item.classic.gatedRms < 1e-8 &&
-    item.ks.naturalRms > 1e-8 && item.classic.naturalRms > 1e-8 && item.ks.peak < 1 && item.classic.peak < 1;}),
+    item.ks.windowStart > Math.max.apply(null,item.ks.sourceStops) && item.ks.windowEnd < item.nextAt && item.ks.windowEnd > item.ks.windowStart &&
+    item.ks.gatedRms < 1e-8 && item.ks.naturalRms > 1e-8 && item.ks.peak < 1;}),
     'actual Lv.6 measure 9 F#4/D#4 inner notes ring on their independent strings after each nominal duration, before the next same-string attack');
-  assert.ok(render.naturalBoundaries.length===2 && render.naturalBoundaries.every(function(item){
+  assert.ok(render.naturalBoundaries.length===1 && render.naturalBoundaries.every(function(item){
     var reattack=item.restAndReattack.reattackTime;
     var rest=item.restAndReattack.restTime;
     var loopHardStop=item.loopClip.loopStopAt;
@@ -304,10 +294,10 @@ async function testConcertHallOfflineRender(client){
       item.restAndReattack.afterRestRms<1e-8 && item.loopClip.finalSourceStops.length>0 &&
       item.loopClip.finalSourceStops.every(function(entry){return entry.time>=loopHardStop&&entry.time<=loopHardStop+0.02;}) &&
       item.restAndReattack.peak<1 && item.loopClip.peak<1;}),
-    'actual natural guide voices are cut by same-string reattack, a rest, and a loop hard stop in KS/classic offline rendering: '+JSON.stringify(render.naturalBoundaries));
-  assert.ok(render.lv6FirstMeasure.renders.length === 4 && render.lv6FirstMeasure.renders.every(function(item){return item.peak < 1 && item.rms > 0 && item.eventCount === 10;}),
-    'actual scheduleBeatGuide Lv.6 first measure renders audible, unclipped KS/classic dry/hall audio');
-  process.stdout.write('Browser checkpoint: OfflineAudioContext legacy exact API matrix, KS/classic hard cutoff, 12 duration/FX cases, isolated hall tail, 12 six-string chords, four actual scheduleBeatGuide Lv.6 first-measure renders, short-subdivision E2 natural-tail comparison, and m9 F#4/D#4 direct-sound sustain windows passed (wet tail ratio ' + render.tailRatio.toFixed(4) + ', max chord peak ' + Math.max.apply(null,render.chords.map(function(chord){return chord.peak;})).toFixed(4) + ')\n');
+    'actual natural guide voices are cut by same-string reattack, a rest, and a loop hard stop in KS offline rendering: '+JSON.stringify(render.naturalBoundaries));
+  assert.ok(render.lv6FirstMeasure.renders.length === 2 && render.lv6FirstMeasure.renders.every(function(item){return item.peak < 1 && item.rms > 0 && item.eventCount === 10;}),
+    'actual scheduleBeatGuide Lv.6 first measure renders audible, unclipped KS dry/hall audio');
+  process.stdout.write('Browser checkpoint: OfflineAudioContext legacy exact API matrix, KS hard cutoff, 6 duration/FX cases, isolated hall tail, 6 six-string chords, two actual scheduleBeatGuide Lv.6 first-measure renders, short-subdivision E2 natural-tail comparison, and m9 F#4/D#4 direct-sound sustain windows passed (wet tail ratio ' + render.tailRatio.toFixed(4) + ', max chord peak ' + Math.max.apply(null,render.chords.map(function(chord){return chord.peak;})).toFixed(4) + ')\n');
 }
 
 // 슬라이드·슬러는 다시 치지 않는다: 실제 악보를 scheduleBeatGuide로 오프라인 렌더링해, 그 순간 음량이 튀지 않고
@@ -317,7 +307,7 @@ async function testLegatoContinuesRingingNote(client){
     var saved = { actx:window.actx, outGain:window.outGain, clickBus:window.clickBus, guitarBus:window.guitarBus,
       dryGainNode:window.dryGainNode, wetGainNode:window.wetGainNode, reverbNode:window.reverbNode,
       bodyModes:window.bodyModes, trackedGuideVoices:window.trackedGuideVoices, stringVoices:window.stringVoices,
-      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine };
+      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount };
     var rate = 48000, win = 2048, startTime = 0.1, bpm = 60;
     // 자기상관이 가장 큰 값의 95% 이상인 첫 봉우리의 주기(두 배 주기를 고르는 한 옥타브 아래 오판을 피한다)
     function pitchAt(x, t){
@@ -345,7 +335,7 @@ async function testLegatoContinuesRingingNote(client){
       window.actx = ctx; window.outGain = null; window.clickBus = null; window.guitarBus = null;
       window.dryGainNode = null; window.wetGainNode = null; window.reverbNode = null; window.bodyModes = [];
       window.trackedGuideVoices = []; window.stringVoices = {};
-      appState.acousticFx = false; appState.bodyAmount = 0; appState.sympAmount = 0; appState.synthEngine = engine; ensureAudioCtx();
+      appState.acousticFx = false; appState.bodyAmount = 0; appState.sympAmount = 0; ensureAudioCtx();
       dryGainNode.gain.value = 0.88; wetGainNode.gain.value = 0;
       ctx.createBufferSource = function(){ created++; return createSource(); };
       ctx.createOscillator = function(){ created++; return createOscillator(); };
@@ -360,19 +350,19 @@ async function testLegatoContinuesRingingNote(client){
     }
     var results = [];
     try {
-      for (var engine of ['ks', 'classic']){
+      for (var engine of ['ks']){
         for (var raw of ['E3@4 gG3@4 - -', 'G3@4 gE3@4 - -', 'E3@4 sF#3@4 - -', 'F#3@4 sE3@4 - -', 'E3@4 G3@4 - -']) results.push(await renderScore(engine, raw));
       }
     } finally {
       Object.keys(saved).forEach(function(key){
-        if (['acousticFx', 'bodyAmount', 'sympAmount', 'synthEngine'].indexOf(key) >= 0) appState[key] = saved[key]; else window[key] = saved[key];
+        if (['acousticFx', 'bodyAmount', 'sympAmount'].indexOf(key) >= 0) appState[key] = saved[key]; else window[key] = saved[key];
       });
     }
     return results;
   })()`);
   const legato = render.filter(item => /\s[gs]/.test(item.raw));
   const plucks = render.filter(item => !/\s[gs]/.test(item.raw));
-  assert.equal(legato.length, 8, 'KS and classic each render a slide up and down and a hammer-on and pull-off');
+  assert.equal(legato.length, 4, 'KS renders a slide up and down and a hammer-on and pull-off');
   legato.forEach(item => {
     const label = item.engine + ' ' + item.raw + ': ' + JSON.stringify(item);
     assert.equal(item.created, item.perVoice, 'the slide or slur creates no new source or oscillator (' + label + ')');
@@ -380,9 +370,9 @@ async function testLegatoContinuesRingingNote(client){
     assert.ok(Math.abs(item.pitchBefore - item.fromMidi) < 0.15, 'the start note sounds before (' + label + ')');
     assert.ok(Math.abs(item.pitchAfter - item.toMidi) < 0.15, 'the ringing note reaches the target pitch (' + label + ')');
   });
-  assert.ok(plucks.length === 2 && plucks.every(item => item.created > item.perVoice && item.jumpDb > 3),
+  assert.ok(plucks.length === 1 && plucks.every(item => item.created > item.perVoice && item.jumpDb > 3),
     'the control score that plucks the same notes again does jump, so the level check can tell a pluck from a slide or slur: ' + JSON.stringify(plucks));
-  process.stdout.write('Browser checkpoint: slides and slurs continue the ringing KS/classic voice without a new pluck (level change ' +
+  process.stdout.write('Browser checkpoint: slides and slurs continue the ringing KS voice without a new pluck (level change ' +
     Math.min.apply(null, legato.map(item => item.jumpDb)).toFixed(2) + '~' + Math.max.apply(null, legato.map(item => item.jumpDb)).toFixed(2) + ' dB, plucked control ' +
     Math.min.apply(null, plucks.map(item => item.jumpDb)).toFixed(1) + ' dB)\n');
 }
@@ -395,7 +385,7 @@ async function testClickAudibleOverGuitar(client){
     var saved = { actx:window.actx, outGain:window.outGain, clickBus:window.clickBus, guitarBus:window.guitarBus,
       dryGainNode:window.dryGainNode, wetGainNode:window.wetGainNode, reverbNode:window.reverbNode,
       bodyModes:window.bodyModes, trackedGuideVoices:window.trackedGuideVoices, stringVoices:window.stringVoices,
-      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine, vol:appState.vol };
+      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, vol:appState.vol };
     var rate = 48000, start = 0.1, N = 2048, WINDOW = Math.round(0.035 * rate), MEASURES = 4;
     var bandsHz = []; for (var f = 125; f < 12000; f *= Math.pow(2, 1 / 3)) bandsHz.push(f);
     function fft(re, im){
@@ -422,7 +412,7 @@ async function testClickAudibleOverGuitar(client){
       window.actx = ctx; window.outGain = null; window.clickBus = null; window.guitarBus = null;
       window.dryGainNode = null; window.wetGainNode = null; window.reverbNode = null; window.bodyModes = [];
       window.trackedGuideVoices = []; window.stringVoices = {};
-      appState.acousticFx = false; appState.bodyAmount = 0; appState.sympAmount = 0; appState.synthEngine = engine; appState.vol = 0.55;
+      appState.acousticFx = false; appState.bodyAmount = 0; appState.sympAmount = 0; appState.vol = 0.55;
       ensureAudioCtx(); dryGainNode.gain.value = 0.88; wetGainNode.gain.value = 0;
       beats.forEach(function(item, index){
         var t = start + index * slot;
@@ -438,7 +428,7 @@ async function testClickAudibleOverGuitar(client){
         if (!song) throw new Error('click audibility song is missing: ' + id);
         var slot = 60 / Number(song.bpm), beats = [];
         song.measures.slice(0, MEASURES).forEach(function(measure){ measure.beats.forEach(function(beat, index){ beats.push({ beat:beat, accent:index === 0 }); }); });
-        for (var engine of ['ks', 'classic']){
+        for (var engine of ['ks']){
           var guitar = await renderPart(engine, song, beats, slot, true), click = await renderPart(engine, song, beats, slot, false);
           var margins = beats.map(function(item, index){
             var t = start + index * slot, g = bandLevels(guitar, t), c = bandLevels(click, t);
@@ -449,12 +439,12 @@ async function testClickAudibleOverGuitar(client){
       }
     } finally {
       Object.keys(saved).forEach(function(key){
-        if (['acousticFx', 'bodyAmount', 'sympAmount', 'synthEngine', 'vol'].indexOf(key) >= 0) appState[key] = saved[key]; else window[key] = saved[key];
+        if (['acousticFx', 'bodyAmount', 'sympAmount', 'vol'].indexOf(key) >= 0) appState[key] = saved[key]; else window[key] = saved[key];
       });
     }
     return results;
   })()`);
-  assert.equal(render.length, 4, 'two songs are checked with KS and classic');
+  assert.equal(render.length, 2, 'two songs are checked with KS');
   render.forEach(item => {
     const masked = item.margins.map((margin, index) => [index, margin]).filter(entry => entry[1] < CLICK_MARGIN_DB);
     assert.equal(masked.length, 0, 'every click stands ' + CLICK_MARGIN_DB + ' dB above the guitar in some band (' + item.engine + ' ' + item.id +

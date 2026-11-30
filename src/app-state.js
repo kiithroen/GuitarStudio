@@ -6,6 +6,7 @@
     var clean = Object.assign({}, state || {});
     delete clean.micScoring;
     delete clean.micDeviceId;
+    delete clean.synthEngine; // 가이드 음원은 기타(KS) 하나라 고르지 않는다
     return clean;
   }
   var CLICK_MODES = ['all', 'countin', 'off']; // 메트로놈 클릭: 'all' 카운트인+재생 내내 / 'countin' 카운트인만(시작할 때와 구간 반복으로 돌아갈 때, 규칙은 app.js 의 countInBeatPositions) / 'off' 카운트인 없이 바로 시작
@@ -49,7 +50,6 @@
   appState.vol = normalizeVolume(appState.vol, 0.55, 2);
   appState.guitarVol = normalizeVolume(appState.guitarVol, 1, 1);
   if (typeof appState.audioOffsetMs !== 'number') appState.audioOffsetMs = 0;
-  if (appState.synthEngine !== 'classic') appState.synthEngine = 'ks'; // 기타 음원: 'ks' 물리 모델 / 'classic' 기존 합성음
   if (typeof appState.bodyAmount !== 'number') appState.bodyAmount = 1.0; // 울림통 공명 세기 (0~2, 1이 기본)
   if (typeof appState.sympAmount !== 'number') appState.sympAmount = 1.0; // 공명현 세기 (0~2, 0이면 꺼짐)
   if (['tab', 'both', 'staff', 'card'].indexOf(appState.scoreView) < 0) appState.scoreView = 'tab'; // 악보 보기 모드: 'tab' 6현 타브(기본) / 'both' 타브+오선 / 'staff' 오선 / 'card' 박자 카드

@@ -222,16 +222,14 @@ async function testTemporaryScoreEditor(client){
 
 async function testConcertHallRouting(client){
   const routing = await client.evaluate(`(async function(){
-    var saved = { bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine, guideSound:appState.guideSound };
-    var engineBtn = document.getElementById('engineBtn');
+    var saved = { bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, guideSound:appState.guideSound };
     var wait = function(){ return new Promise(function(resolve){ setTimeout(resolve, 60); }); };
-    var snap = function(){ return { engine:appState.synthEngine, state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
-      running:actx.state === 'running', bus:!!guitarBus && !!outGain }; };
-    var guitar, afterKey, piano, voiceScheduled = false;
+    var snap = function(){ return { state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
+      body:bodyModes.reduce(function(sum, mode){ return sum + Math.abs(mode.gain.gain.value); }, 0), running:actx.state === 'running', bus:!!guitarBus && !!outGain }; };
+    var guitar, afterKey, voiceScheduled = false;
     try {
       appState.guideSound = false;
       ensureAudioCtx();
-      if (appState.synthEngine === 'classic'){ engineBtn.click(); await wait(); }
       guitar = snap();
       appState.sympAmount = 0;
       playGuitarNote(64, 0.125, actx.currentTime + 0.02, 1, null, 1, { exactDuration:true });
@@ -239,27 +237,26 @@ async function testConcertHallRouting(client){
       ['f', 'F', 'ㄹ'].forEach(function(key){ window.dispatchEvent(new KeyboardEvent('keydown', { key:key, bubbles:true })); });
       await wait();
       afterKey = snap();
-      engineBtn.click();
-      await wait();
-      piano = snap();
-      return { guitar:guitar, afterKey:afterKey, piano:piano, voiceScheduled:voiceScheduled, hallButton:!!document.getElementById('toggleFxBtn') };
+      return { guitar:guitar, afterKey:afterKey, voiceScheduled:voiceScheduled,
+        hallButton:!!document.getElementById('toggleFxBtn'), engineButton:!!document.getElementById('engineBtn') };
     } finally {
       appState.bodyAmount=saved.bodyAmount; appState.sympAmount=saved.sympAmount; appState.guideSound=saved.guideSound;
-      appState.synthEngine=saved.synthEngine;
       updateAudioFxRouting(); syncConsoleUI(); saveAppState(); stopGuitarNotes(actx.currentTime);
     }
   })()`);
   const hallWet = await client.evaluate('CONCERT_HALL_WET_GAIN');
   assert.equal(routing.hallButton, false, 'there is no concert hall button');
-  for (const [label, snap, engine] of [['guitar synth', routing.guitar, 'ks'], ['after the F key', routing.afterKey, 'ks'], ['piano synth', routing.piano, 'classic']]){
-    assert.deepEqual([snap.engine, snap.state], [engine, true], 'the concert hall is on for ' + label);
+  assert.equal(routing.engineButton, false, 'there is no guide engine button');
+  for (const [label, snap] of [['the guitar', routing.guitar], ['after the F key', routing.afterKey]]){
+    assert.equal(snap.state, true, 'the concert hall is on for ' + label);
     assert.ok(Math.abs(snap.wet - hallWet) < 0.001, 'the live AudioContext wet gain is at the hall level for ' + label);
     assert.ok(snap.dry > 0, 'the dry route stays connected for ' + label);
+    assert.ok(snap.body > 0, 'guitar body resonance is on for ' + label);
     assert.equal(snap.running, true, 'AudioContext keeps running for ' + label);
     assert.equal(snap.bus, true, 'guitar bus and output graph stay connected for ' + label);
   }
   assert.equal(routing.voiceScheduled, true, 'direct note scheduling stays active');
-  process.stdout.write('Browser checkpoint: concert hall always on (guitar and piano synth, F key ignored) passed\n');
+  process.stdout.write('Browser checkpoint: concert hall always on with guitar body resonance, no engine button, F key ignored passed\n');
 }
 
 // 클릭음(0~200%)·연주음(0~100%) 슬라이더: 연주음은 기타 버스만 낮추고 클릭 버스는 그대로, 콘솔 행은 900px·1280px 에서 가로로 넘치지 않는다
@@ -3263,7 +3260,7 @@ async function main() {
   const appHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const scriptTags = [...appHtml.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   assert.deepEqual(scriptTags.map(src => src.split('?')[0]), ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js'], 'app classic scripts keep the required order');
-  assert.ok(scriptTags.every(src => src.endsWith('?v=piano-buffer-2')), 'all app scripts use the shared revision');
+  assert.ok(scriptTags.every(src => src.endsWith('?v=guitar-only-1')), 'all app scripts use the shared revision');
   const htmlIds = ['editInInputBtn','resetScoreDraftBtn','scoreDraftStatus','copyCurSongTsvBtn','copyScorePromptBtn','copyProjectPromptBtn','scorePromptStatus','sheetLoadStatus','uncertainBadge'];
   htmlIds.forEach(function(id){assert.match(appHtml,new RegExp('id="'+id+'"'),'draft UI includes #'+id);});
   ['addBlankScoreBtn','blankScoreModal','undoScoreEditBtn'].forEach(function(id){assert.doesNotMatch(appHtml,new RegExp('id="'+id+'"'),'removed in-page editing UI has no #'+id);});

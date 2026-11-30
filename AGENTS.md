@@ -23,7 +23,7 @@
 - 음가는 `src/rhythm.js`의 파생 길이 하나를 표시와 재생이 같이 쓴다.
 - 운지(왼손 숫자, 오른손 `:p :i :m :a`)는 원문에 적힌 것만 표시한다. 추정·전파하지 않는다. 오른손 운지는 음색·gain·타이밍·피치를 바꾸지 않는다.
 - 한 클릭이 한 칸, BPM은 분당 칸 수다. 9칸을 3/4 셋잇단으로 쓰지 않는다. `+` 화음은 동시에 치고(`~`가 붙은 화음만 롤), 적히지 않은 롤·주법을 추론하지 않는다.
-- KS/classic 음색과 TAB·명시 운지 화면을 보존한다.
+- KS 음색과 TAB·명시 운지 화면을 보존한다.
 - 음 끝 확인 표시 `?`는 오류·음높이·재생에 영향을 주지 않는다. 쉼 판별은 `GuitarNotation.isRestToken`(`r?`, 단독 `?` 포함) 하나로 한다. `/^[rR]$/`를 새로 쓰지 않는다.
 - 원본 MIDI에서 옮긴 내장곡(`tools/builtin-recipes.json`에 있는 곡)은 `songs.json`의 `lines`를 손으로 고치지 않는다. 레시피(`edits`, `lineOverrides`)를 고치고 `node tools/rebuild-builtins.js <원본 폴더>`로 일치를 확인한다.
 - 악보 원본은 alphaTex다(사진 → alphaTex → 우리 악보). 우리 악보 문법을 바꾸면 alphaTex → 우리 악보 변환(`tools/alphatab-to-score.js`)과 `test-alphatab-tools`를 같이 고친다. 사진 변환 프롬프트(`src/score-prompt.js`)는 alphaTex 문법만 가르치고, 바꾸면 `test-score-prompt`를 돌린다.

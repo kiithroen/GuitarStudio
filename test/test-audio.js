@@ -31,7 +31,7 @@ function makeContext(capo, acousticFx){
       stop(time){ this.stopAt = time; } };
   }
   const context = {
-    appState: { acousticFx: acousticFx !== false, bodyAmount: 1, sympAmount: 1, synthEngine: 'ks' },
+    appState: { acousticFx: acousticFx !== false, bodyAmount: 1, sympAmount: 1 },
     GUITAR_MASTER_GAIN: 0.75,
     outGain: null,
     clickBus: null,
@@ -86,7 +86,7 @@ function makeContext(capo, acousticFx){
     console
   };
   vm.createContext(context);
-  vm.runInContext(guideSource + '\n' + limiterSource + '\n' + audioSource +'\nthis.__audioHooks = { addSympatheticResonance, warmKsCache, buildKsVoice, buildClassicVoice, renderPianoNote, PIANO, PIANO_LEVEL, getPianoBuffer: function(midi){ return getPianoBuffer(midi); }, replaceGetPianoBuffer: function(fn){ getPianoBuffer = fn; }, renderKsString, getNaturalDecayProfile, ksDesign, ksArticulationKey, getKsBuffer: function(midi, art, str){ return getKsBuffer(midi, art, str); }, getBodyModes: function(){ return bodyModes; }, DRY_BODY_RATIO: DRY_BODY_RATIO, BODY_MODES: BODY_MODES, legacyToneDuration, dampSameStringVoices, trackGuideVoice, stopGuitarNotes, ensureAudioCtx, updateAudioFxRouting, updateGuitarVolume, scheduleMetronomeClick, getBuses: function(){ return { guitarBus, clickBus }; }, getFxNodes: function(){ return { dryGainNode, wetGainNode }; }, replaceGetKsBuffer: function(fn){ getKsBuffer = fn; } };', context);
+  vm.runInContext(guideSource + '\n' + limiterSource + '\n' + audioSource +'\nthis.__audioHooks = { addSympatheticResonance, warmKsCache, buildKsVoice, renderKsString, getNaturalDecayProfile, ksDesign, ksArticulationKey, getKsBuffer: function(midi, art, str){ return getKsBuffer(midi, art, str); }, getBodyModes: function(){ return bodyModes; }, DRY_BODY_RATIO: DRY_BODY_RATIO, BODY_MODES: BODY_MODES, legacyToneDuration, dampSameStringVoices, trackGuideVoice, stopGuitarNotes, ensureAudioCtx, updateAudioFxRouting, updateGuitarVolume, scheduleMetronomeClick, getBuses: function(){ return { guitarBus, clickBus }; }, getFxNodes: function(){ return { dryGainNode, wetGainNode }; }, replaceGetKsBuffer: function(fn){ getKsBuffer = fn; } };', context);
   return { context, oscillators, filters, compressors, gains };
 }
 
@@ -173,22 +173,11 @@ test('warm cache follows explicit bass in parsed subNotes and keeps full chords'
   assert.deepEqual(calls, [[41, false, 6], [65, false, 4], [68, false, 3]]);
 });
 
-test('warm cache renders one piano buffer per pitch for classic and keeps the 64-note limits', function(){
+test('warm cache keeps the 64-note limit', function(){
   const { context } = makeContext(0);
-  const calls = [], pianoCalls = [];
+  const calls = [];
   context.__audioHooks.replaceGetKsBuffer((midi, apo, str) => calls.push([midi, apo, str]));
-  context.__audioHooks.replaceGetPianoBuffer(midi => pianoCalls.push(midi));
   const beat = n => ({ midi: 40 + n, str: (n % 6) + 1 });
-  context.appState.synthEngine = 'classic';
-  context.__audioHooks.warmKsCache({ type: 'structured', capo: 2, measures: [{ chord: '', beats: [
-    beat(0), { midi: 40, str: 5 }, { midi: 40, str: 6, articulation: 'harmonic' }, beat(3)
-  ] }] });
-  assert.equal(calls.length, 0, 'classic does not render KS buffers');
-  assert.deepEqual(pianoCalls, [42, 45], 'one piano buffer per sounding pitch regardless of string or articulation');
-  pianoCalls.length = 0;
-  context.__audioHooks.warmKsCache({ type: 'structured', capo: 0, measures: [{ chord: '', beats: Array.from({ length: 70 }, (_, i) => beat(i)) }] });
-  assert.equal(pianoCalls.length, 64, 'piano warm-up stops at the cache size');
-  context.appState.synthEngine = 'ks';
   context.__audioHooks.warmKsCache({ type: 'structured', capo: 0, measures: [{ chord: '', beats: Array.from({ length: 70 }, (_, i) => beat(i)) }] });
   assert.equal(calls.length, 64);
 });
@@ -204,18 +193,16 @@ test('exact KS note-off starts the natural release and source ends within the re
   assert.ok(dryVoice.out.gain.events.some(event => event[0] === 'target' && event[2] === 3.125 && event[3] === 0.035), 'dry release starts at written note-off with the established tau');
 });
 
-test('guide chord parts share a nominal tie-chain duration while KS and classic voices decay naturally', function(){
+test('guide chord parts share a nominal tie-chain duration while KS voices decay naturally', function(){
   const parsed = parser.parseScore('[Em] 0E2@6:p+!4B4@1:a - -', 3);
   assert.deepEqual(parsed.errors, []);
   const beat = parsed.measures[0].beats[0];
   const nominalEnd = 2 + beat.durationUnits / 12 * 0.4;
 
-  ['ks', 'classic'].forEach(engine => {
+  ['ks'].forEach(engine => {
     const { context, gains } = makeContext(0, false);
-    context.appState.synthEngine = engine;
     context.appState.sympAmount = 0;
     context.__audioHooks.replaceGetKsBuffer(() => ({ duration:4 }));
-    context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:4 }));
     const events = context.scheduleBeatGuide(beat, {
       startTime:2, slotDuration:0.4, measures:parsed.measures, maxDurationSlots:4
     });
@@ -257,20 +244,6 @@ test('natural KS tails ignore nominal duration, prefer natural mode, and obey lo
   assert.ok(Math.abs(loopVoice.end - 2.215) < 1e-9, 'a user stop advances an earlier natural cutoff and never extends it');
 });
 
-test('classic natural voice plays its piano buffer to the end and never gates at nominal duration', function(){
-  [false, true].forEach(isFx => {
-    const { context } = makeContext(0, isFx);
-    context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:4 }));
-    const voice = context.__audioHooks.buildClassicVoice(40, 1, 0.125, 1, true, true, isFx,
-      true, NaN, true, 6);
-    assert.equal(voice.srcs.length, 1, 'the piano voice is one buffer source');
-    assert.equal(voice.stopAt, 5, 'classic natural source lasts as long as its piano buffer');
-    assert.equal(voice.bufferDuration, 4, 'the buffer length is exposed for legato continuation');
-    assert.equal(voice.out.gain.events.some(event => event[0] === 'target'), false,
-      'classic natural mode has no note-off gate at the written length');
-  });
-});
-
 test('parsed guide notes on other strings do not truncate a longer natural tail', function(){
   const parsed = parser.parseScore('[Em] 0E2@6:p+!4B4@1:a B3@2:m G3@3:i', 3);
   assert.deepEqual(parsed.errors, []);
@@ -288,50 +261,36 @@ test('parsed guide notes on other strings do not truncate a longer natural tail'
   assert.equal(context.trackedGuideVoices[0].srcs[0].buffer.duration, 4, 'KS buffer source is preserved through guide playback');
 });
 
-test('a parsed guide rest cuts a natural tail while capo is applied once to classic pitch', function(){
+test('a parsed guide rest cuts a natural tail while capo is applied once to the guide pitch', function(){
   const parsed = parser.parseScore('[C] C4 r D4 E4', 4);
   assert.deepEqual(parsed.errors, []);
   const { context } = makeContext(0, false);
-  context.appState.synthEngine = 'classic';
   context.appState.sympAmount = 0;
   const pitches = [];
-  context.__audioHooks.replaceGetPianoBuffer(midi => { pitches.push(midi); return { duration:4 }; });
+  context.__audioHooks.replaceGetKsBuffer(midi => { pitches.push(midi); return { duration:4 }; });
   context.scheduleBeatGuide(parsed.measures[0].beats[0], {
     startTime:1, slotDuration:0.5, measures:parsed.measures, maxDurationSlots:4, capo:2
   });
   const first = context.trackedGuideVoices.find(voice => !voice.symp);
-  assert.deepEqual(pitches, [62], 'classic natural guide receives the capo-adjusted pitch exactly once');
+  assert.deepEqual(pitches, [62], 'the natural guide receives the capo-adjusted pitch exactly once');
   context.scheduleBeatGuide(parsed.measures[0].beats[1], {
     startTime:1.5, slotDuration:0.5, measures:parsed.measures, maxDurationSlots:4, capo:2
   });
   assert.ok(Math.abs(first.end - 1.515) < 1e-9, 'parsed whole-beat rest stops the previously sounding natural note');
 });
 
-test('exact and gated classic notes release like KS: at the written end or three quarters of the tone span', function(){
-  [[false, 0.035], [true, 0.06]].forEach(([isFx, tau]) => {
-    const { context } = makeContext(0, isFx);
-    context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:4 }));
-    const exact = context.__audioHooks.buildClassicVoice(64, 1, 0.2, 1, false, false, isFx, true);
-    assert.ok(exact.out.gain.events.some(event => event[0] === 'target' && event[2] === 1.2 && event[3] === tau), 'exact release starts at the written end');
-    assert.ok(Math.abs(exact.stopAt - 1.6) < 1e-9, 'exact source stops 0.4s after the release starts');
-    const gated = context.__audioHooks.buildClassicVoice(64, 1, 0.4, 1, false, false, isFx, false);
-    assert.ok(gated.out.gain.events.some(event => event[0] === 'target' && Math.abs(event[2] - 1.3) < 1e-9 && event[3] === tau), 'gated release starts at three quarters of the tone span');
-  });
-});
-
-test('short exact classic notes close their damp within 15ms of the hard stop', function(){
+test('short exact notes close their damp within 15ms of the hard stop', function(){
   const { context } = makeContext(0, true);
-  context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:4 }));
-  const voice = context.__audioHooks.buildClassicVoice(40, 1, 0.125, 1, true, false, true, true, 1.2);
+  context.__audioHooks.replaceGetKsBuffer(() => ({ duration:4 }));
+  const voice = context.__audioHooks.buildKsVoice(40, 1, 0.125, 1, true, false, true, 6, true, 1.2);
   assert.ok(voice.stopAt <= 1.215, 'hard source boundary is at most 15ms after hardStopAt');
   context.appState.sympAmount = 0;
-  context.appState.synthEngine = 'classic';
   context.playGuitarNote(40, 0.125, 1, 1, null, 6, { exactDuration:true, hardStopAt:1.2 });
   const damp = context.trackedGuideVoices.at(-1).damp.gain.events;
   assert.deepEqual(damp.slice(-2).map(event => event.slice(0, 3)), [['set', 1, 1.2], ['linear', 0, 1.21]]);
 });
 
-test('non-exact classic tone duration retains the legacy shared helper values', function(){
+test('non-exact tone duration retains the legacy shared helper values', function(){
   const { context } = makeContext(0);
   assert.equal(context.__audioHooks.legacyToneDuration(0.2, true, false, true), 0.35);
   assert.equal(context.__audioHooks.legacyToneDuration(0.2, false, true, true), 0.35);
@@ -576,30 +535,6 @@ test('a glide option makes the KS source pitch slide from the start pitch to its
   });
 });
 
-test('a glide option makes the classic piano buffer slide from the start pitch to its own pitch; without it the pitch stays exact', function(){
-  [false, true].forEach(isFx => {
-    const { context } = makeContext(0, isFx);
-    context.appState.sympAmount = 0;
-    context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:4 }));
-    const midi = 65;
-    const glide = { fromMidi:62, sec:0.07 };
-    const ratio = Math.pow(2, (glide.fromMidi - midi) / 12);
-    const voice = context.__audioHooks.buildClassicVoice(midi, 2, 1, 1, false, false, isFx, false, NaN, true, 1, glide);
-    const events = voice.srcs[0].playbackRate.events.map(event => event.slice(0, 3));
-    assert.equal(events.length, 2, 'the playback rate has a start and one ramp');
-    assert.ok(events[0][0] === 'set' && Math.abs(events[0][1] - ratio) < 1e-9 && events[0][2] === 2, 'it starts at the start pitch ratio');
-    assert.deepEqual(events[1], ['exponential', 1, 2 + glide.sec], 'it reaches its own pitch after the glide time');
-
-    const plain = context.__audioHooks.buildClassicVoice(midi, 2, 1, 1, false, false, isFx, false, NaN, true, 1, null);
-    assert.deepEqual(plain.srcs[0].playbackRate.events.map(event => event.slice(0, 3)), [['set', 1, 2]], 'without a glide the piano plays at exact pitch with no bend');
-
-    context.appState.synthEngine = 'classic';
-    context.playGuitarNote(midi, 1, 3, 1, 'slide', 1, { naturalDecay:true, glide:glide });
-    const played = context.trackedGuideVoices.at(-1).srcs[0].playbackRate.events;
-    assert.ok(Math.abs(played[0][1] - ratio) < 1e-9 && played[1][2] === 3 + glide.sec, 'playGuitarNote hands the glide to the classic voice');
-  });
-});
-
 test('a slide keeps the ringing voice on its string and glides its pitch instead of plucking again; otherwise a fresh voice glides', function(){
   const { context, oscillators } = makeContext(0, false);
   context.appState.sympAmount = 0;
@@ -653,18 +588,6 @@ test('a slide keeps the ringing voice on its string and glides its pitch instead
   context.playGuitarNote(64, 1, 7, 0.6, 'slide', 1, { naturalDecay:true, hardStopAt, glide:{ fromMidi:59, sec } });
   assert.equal(sources, before.sources + 6, 'a ringing note on another string is not continued');
 
-  context.appState.synthEngine = 'classic';
-  context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:bufferDuration }));
-  context.playGuitarNote(52, 1, 10, 1, null, 5, { naturalDecay:true, hardStopAt });
-  const classic = context.trackedGuideVoices.at(-1);
-  const classicSources = sources;
-  context.playGuitarNote(55, 1, 11, 0.6, 'slide', 5, { naturalDecay:true, hardStopAt, glide:{ fromMidi:52, sec } });
-  assert.equal(sources, classicSources, 'a classic slide creates no new source');
-  const classicRate = classic.srcs[0].playbackRate.events.slice(-2);
-  assert.ok(classicRate[0][0] === 'set' && classicRate[0][1] === 1 && classicRate[0][2] === 11 &&
-    classicRate[1][0] === 'exponential' && Math.abs(classicRate[1][1] - ratio(3)) < 1e-9 && classicRate[1][2] === 11 + sec,
-    'the piano buffer glides to the slide target');
-  assert.ok(Math.abs(classic.end - (11 + sec + (bufferDuration - 1 - advance(1, ratio(3), sec)) / ratio(3))) < 1e-9, 'the piano buffer end follows the faster rate');
 });
 
 test('a slur keeps the ringing voice and changes its pitch at once; without a ringing start note it is plucked softly', function(){
@@ -707,15 +630,6 @@ test('a slur keeps the ringing voice and changes its pitch at once; without a ri
   assert.equal(sources, baseSources + 3, 'a gated slur (input-screen preview) plucks its own voice');
   context.playGuitarNote(62, 1, 6, 0.6, 'slur', 2, { naturalDecay:true, hardStopAt, legatoFrom:60 });
   assert.equal(sources, baseSources + 4, 'a slur whose start pitch is not ringing is plucked');
-
-  context.appState.synthEngine = 'classic';
-  context.__audioHooks.replaceGetPianoBuffer(() => ({ duration:bufferDuration }));
-  context.playGuitarNote(52, 1, 10, 1, null, 5, { naturalDecay:true, hardStopAt });
-  const classic = context.trackedGuideVoices.at(-1);
-  const classicSources = sources;
-  context.playGuitarNote(50, 1, 11, 0.6, 'slur', 5, { naturalDecay:true, hardStopAt, legatoFrom:52 });
-  assert.equal(sources, classicSources, 'a classic pull-off creates no new source');
-  assert.deepEqual(classic.srcs[0].playbackRate.events.at(-1), ['set', ratio(-2), 11], 'the piano buffer jumps to the slur pitch');
 });
 
 test('articulation profile separation and KS buffer cache keys distinguish apoyando, slur, harmonic, and normal notes', function(){
@@ -860,28 +774,7 @@ test('body modes gain initializes and updates with DRY_BODY_RATIO in dry mode an
   });
 });
 
-test('classic piano engine disables sympathetic resonance and sets body modes gain to 0', function(){
-  const { context, oscillators } = makeContext(0, true);
-  context.appState.synthEngine = 'classic';
-  context.__audioHooks.ensureAudioCtx();
-  const modes = context.__audioHooks.getBodyModes();
-  assert.ok(modes.length >= 7);
-  modes.forEach(function(m){
-    assert.equal(m.gain.gain.value, 0, 'initial body mode gain is 0 in classic engine');
-  });
-
-  context.appState.acousticFx = true;
-  context.__audioHooks.updateAudioFxRouting();
-  modes.forEach(function(m){
-    assert.equal(m.gain.gain.last[1], 0, 'body mode gain remains 0 after updateAudioFxRouting in classic engine');
-  });
-
-  const oscCountBefore = oscillators.length;
-  context.__audioHooks.addSympatheticResonance(64, 1, 1, 1);
-  assert.equal(oscillators.length, oscCountBefore, 'no sympathetic resonance oscillators are created in classic engine');
-});
-
-test('KS and classic register curves have no abrupt level cliffs across MIDI 54->55 and 64->65', function(){
+test('KS register curve has no abrupt level cliffs across MIDI 54->55 and 64->65', function(){
   const { context } = makeContext(0, false);
   const hooks = context.__audioHooks;
   const sr = 48000;
@@ -896,106 +789,6 @@ test('KS and classic register curves have no abrupt level cliffs across MIDI 54-
   assert.ok(dbDiff(sustainRms(54, 4), sustainRms(55, 3)) < 0.35, 'no level cliff between F#3 (MIDI 54) and G3 (MIDI 55)');
   assert.ok(dbDiff(sustainRms(64, 1), sustainRms(65, 1)) < 0.35, 'no level cliff between E4 (MIDI 64) and F4 (MIDI 65)');
 
-  function pianoRms(midi){
-    const buf = hooks.renderPianoNote(context.actx, midi).getChannelData(0);
-    const i0 = Math.floor(sr * 0.02), i1 = Math.floor(sr * 0.25);
-    let sq = 0;
-    for (let i = i0; i < i1; i++) sq += buf[i] * buf[i];
-    return Math.sqrt(sq / (i1 - i0));
-  }
-  assert.ok(dbDiff(pianoRms(54), pianoRms(55)) < 0.5, 'no piano level cliff between MIDI 54 and 55');
-  assert.ok(dbDiff(pianoRms(64), pianoRms(65)) < 0.5, 'no piano level cliff between MIDI 64 and 65');
-});
-
-// 피아노 버퍼 검사용: 창 하나의 크기 스펙트럼(해닝 창, 2의 거듭제곱 길이 FFT)
-function spectrum(data, sr, start, size){
-  const re = new Float64Array(size), im = new Float64Array(size), i0 = Math.floor(start * sr);
-  for (let i = 0; i < size; i++) re[i] = (data[i0 + i] || 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size - 1)));
-  for (let i = 1, j = 0; i < size; i++){
-    let bit = size >> 1;
-    for (; j & bit; bit >>= 1) j ^= bit;
-    j ^= bit;
-    if (i < j){ [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
-  }
-  for (let len = 2; len <= size; len <<= 1){
-    const ang = -2 * Math.PI / len;
-    for (let s = 0; s < size; s += len){
-      for (let k = 0; k < len / 2; k++){
-        const wr = Math.cos(ang * k), wi = Math.sin(ang * k), a = s + k, b = a + len / 2;
-        const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
-        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
-      }
-    }
-  }
-  const power = new Float64Array(size / 2);
-  for (let k = 0; k < size / 2; k++) power[k] = re[k] * re[k] + im[k] * im[k];
-  return { power, hz: k => k * sr / size };
-}
-
-test('piano partials sit at the stretched frequencies of the inharmonicity rule, not at integer multiples', function(){
-  const { context } = makeContext(0);
-  const hooks = context.__audioHooks, P = hooks.PIANO, sr = 48000, midi = 48;
-  const data = hooks.renderPianoNote(context.actx, midi).getChannelData(0);
-  const f0 = 440 * Math.pow(2, (midi - 69) / 12);
-  const B = P.inharmonic.base * Math.pow(2, Math.max(0, midi - P.inharmonic.knee) / P.inharmonic.octave);
-  const spec = spectrum(data, sr, 0.05, 65536);
-  [10, 12, 14].forEach(k => {
-    const stretched = k * f0 * Math.sqrt(1 + B * k * k), harmonic = k * f0;
-    let best = -1, bestHz = 0;
-    for (let i = Math.floor((harmonic - 0.4 * f0) * 65536 / sr); i <= Math.ceil((harmonic + 0.4 * f0) * 65536 / sr); i++){
-      if (spec.power[i] > best){ best = spec.power[i]; bestHz = spec.hz(i); }
-    }
-    assert.ok(Math.abs(bestHz - stretched) < 1.5, 'partial ' + k + ' peaks at its stretched frequency (' + bestHz.toFixed(1) + ' Hz vs ' + stretched.toFixed(1) + ')');
-    assert.ok(Math.abs(stretched - harmonic) > 3, 'partial ' + k + ' is measurably away from the integer multiple');
-  });
-});
-
-test('piano brightness does not collapse in the bass: every register keeps energy above 1 kHz', function(){
-  const { context } = makeContext(0);
-  const hooks = context.__audioHooks, sr = 48000;
-  const centroids = [40, 52, 64].map(midi => {
-    const spec = spectrum(hooks.renderPianoNote(context.actx, midi).getChannelData(0), sr, 0.01, 8192);
-    let total = 0, high = 0, weighted = 0;
-    for (let k = 1; k < spec.power.length; k++){
-      total += spec.power[k]; weighted += spec.hz(k) * spec.power[k];
-      if (spec.hz(k) >= 1000) high += spec.power[k];
-    }
-    assert.ok(10 * Math.log10(high / total) > -25, 'MIDI ' + midi + ' keeps energy above 1 kHz (' + (10 * Math.log10(high / total)).toFixed(1) + ' dB)');
-    return weighted / total;
-  });
-  assert.ok(Math.max(...centroids) / Math.min(...centroids) < 1.8, 'brightness stays in one range from E2 to E4 (centroids ' + centroids.map(Math.round).join(', ') + ' Hz)');
-});
-
-test('mid piano notes fall quickly and then keep a long quiet tail', function(){
-  const { context } = makeContext(0);
-  const hooks = context.__audioHooks, sr = 48000;
-  const data = hooks.renderPianoNote(context.actx, 64).getChannelData(0);
-  const level = (t0, t1) => { let sq = 0; for (let i = Math.floor(t0 * sr); i < Math.floor(t1 * sr); i++) sq += data[i] * data[i]; return 10 * Math.log10(sq / ((t1 - t0) * sr)); };
-  const firstDrop = level(0.05, 0.3) - level(1.05, 1.3);
-  const laterDrop = level(2.05, 2.3) - level(3.05, 3.3);
-  assert.ok(firstDrop > 2 * laterDrop, 'the first second falls ' + firstDrop.toFixed(1) + ' dB, a later second only ' + laterDrop.toFixed(1) + ' dB');
-});
-
-test('piano buffers are deterministic, finite, and normalized to the register level rule', function(){
-  const { context } = makeContext(0);
-  const hooks = context.__audioHooks, L = hooks.PIANO_LEVEL, sr = 48000;
-  [40, 60, 79].forEach(midi => {
-    const a = hooks.renderPianoNote(context.actx, midi).getChannelData(0);
-    const b = hooks.renderPianoNote(context.actx, midi).getChannelData(0);
-    assert.equal(a.length, Math.floor(sr * hooks.PIANO.duration), 'MIDI ' + midi + ' buffer has the configured length');
-    let same = true, finite = true, peak = 0, sq = 0;
-    for (let i = 0; i < a.length; i++){
-      if (a[i] !== b[i]) same = false;
-      if (!Number.isFinite(a[i])) finite = false;
-      peak = Math.max(peak, Math.abs(a[i]));
-    }
-    for (let i = 0; i < Math.floor(sr * 0.25); i++) sq += a[i] * a[i];
-    assert.ok(same, 'MIDI ' + midi + ' renders the same buffer every time');
-    assert.ok(finite && peak <= 1, 'MIDI ' + midi + ' samples are finite and within full scale');
-    const expected = L.rms * Math.pow(10, L.liftDb * Math.max(0, Math.min(1, (midi - L.from) / L.span)) / 20);
-    const rms = Math.sqrt(sq / Math.floor(sr * 0.25));
-    assert.ok(Math.abs(20 * Math.log10(rms / expected)) < 1, 'MIDI ' + midi + ' early level follows the register rule');
-  });
 });
 
 process.stdout.write('1..' + checks + '\n');

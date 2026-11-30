@@ -138,7 +138,7 @@
       // 각 모드가 짧게 울리고 모드 사이에 골이 생겨, 넓게 부풀리는 EQ보다 덜 답답한 나무 울림통 소리를 낸다.
       var bodyOut = actx.createGain();
       guitarBus.connect(bodyOut);
-      var bodyScale = appState.synthEngine === 'classic' ? 0 : (appState.acousticFx ? 1.0 : DRY_BODY_RATIO);
+      var bodyScale = appState.acousticFx ? 1.0 : DRY_BODY_RATIO;
       bodyModes = BODY_MODES.map(function(m){
         var bp = actx.createBiquadFilter();
         bp.type = 'bandpass';
@@ -179,7 +179,7 @@
       wetGainNode.gain.setValueAtTime(wetGainNode.gain.value, now);
       wetGainNode.gain.linearRampToValueAtTime(on ? CONCERT_HALL_WET_GAIN : 0.0, now + 0.04);
     }
-    var bodyScale = appState.synthEngine === 'classic' ? 0 : (on ? 1.0 : DRY_BODY_RATIO);
+    var bodyScale = on ? 1.0 : DRY_BODY_RATIO;
     bodyModes.forEach(function(m){
       m.gain.gain.cancelScheduledValues(now);
       m.gain.gain.setValueAtTime(m.gain.gain.value, now);
@@ -516,8 +516,7 @@
     return pos ? pos.str : null;
   }
 
-  // 연습 시작 전에 곡에 나오는 음을 지금 음원(KS 또는 피아노)으로 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰.
-  // 피아노 버퍼는 음높이만으로 정해져 줄·주법과 상관없이 음마다 하나다.
+  // 연습 시작 전에 곡에 나오는 음을 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰
   function warmKsCache(song){
     if (!song) return;
     var capo = getSongCapo(song);
@@ -564,12 +563,6 @@
         if (pn && pn.midi) add(pn.midi, false, pn.pos && pn.pos.str);
       }
     }
-    if (appState.synthEngine === 'classic'){
-      var pitches = [];
-      Object.keys(notes).forEach(function(k){ if (pitches.indexOf(notes[k][0]) < 0) pitches.push(notes[k][0]); });
-      pitches.slice(0, PIANO_CACHE_MAX).forEach(function(midi){ getPianoBuffer(midi); });
-      return;
-    }
     Object.keys(notes).slice(0, KS_CACHE_MAX).forEach(function(k){ getKsBuffer(notes[k][0], notes[k][1], notes[k][2]); });
   }
 
@@ -615,151 +608,6 @@
     src.start(t);
     src.stop(stopAt);
     // KS 버퍼는 감쇠가 버퍼 안에 들어 있어, 슬라이드로 재생 속도가 바뀌면 남은 버퍼 길이로 멈춤 시각을 다시 잡는다(bufferDuration).
-    return { out: g, srcs: [src], stopAt: stopAt, pitchParams: [{ param: src.playbackRate, base: 1 }], bufferDuration: src.buffer.duration };
-  }
-
-  // ---------- 피아노 음원(classic): 그랜드 피아노 녹음의 배음 구조와 감쇠에 맞춘 가산 합성
-  // 음마다 처음 한 번만 AudioBuffer로 렌더링해 캐시하고(KS와 같은 방식), 연주할 때는 버퍼만 재생한다.
-  // - 배음 간격은 위로 조금씩 넓어진다: 현의 강성에 따른 비조화성 B가 고음일수록 크다(inharmonic).
-  // - 해머가 현 길이의 strike 지점을 쳐서 그 역수 배수 번째 배음이 거의 사라진다(dipFloor까지만 줄인다).
-  // - 배음 크기는 배음 번호에 따른 기울기(slope, 저음은 완만하고 고음은 가파름), 해머 펠트의 고역 차단(felt),
-  //   고음에서 기음 밖 배음을 낮추는 양(upper)으로 정한다.
-  // - 배음마다 빠르게 줄어드는 소리와 오래 남는 여운(slow)이 겹친다: 높은 음일수록 빠른 감쇠가 빠르고 여운이 작다.
-  // - 2~3줄(복현)을 아주 살짝 다른 높이로 더해 맥놀이를 만들고, 소리판이 차오르는 어택(attackMs)과 해머 타격음(hammer)을 더한다.
-  // 계수는 같은 음의 녹음과 렌더링 결과의 대역별 에너지(초반·0.8초)와 3초 감쇠 곡선 차이가 가장 작도록 맞췄다.
-  var PIANO = {
-    strike: 0.125, dipFloor: 0.2,
-    inharmonic: { base: 1.1e-4, knee: 50, octave: 8.5 },  // B = base · 2^(max(0, midi - knee) / octave)
-    slope: { bass: 3.2, treble: 6.7 },                    // dB / 배음 번호 한 옥타브, MIDI 40~72 사이 보간
-    felt: { hz: 1700, octave: 27, order: 4.9 },           // MIDI 48 기준 차단 주파수, octave 반음마다 두 배
-    upper: { db: 16.6, from: 62, span: 5.4 },             // from 부터 span 반음에 걸쳐 db 만큼 낮춘다
-    fast: { db: 10.7, perSemitone: 1.07, perKHz: 0.5 },   // dB/s, MIDI 48 위로 반음마다·배음 주파수 kHz마다 늘어난다
-    slow: { db: -9.6, perSemitone: -0.6, decay: 1.8 },    // 여운 크기(MIDI 40 기준 dB, 반음마다)와 감쇠(dB/s)
-    unisonCents: 0.6, attackMs: 8, hammer: 0.1,
-    maxHz: 9000, maxPartials: 90, duration: 6
-  };
-  // 버퍼 초반 250ms RMS 목표. 중고음은 감쇠가 빨라 같은 초반 크기면 작게 들리므로 from 부터 span 반음에 걸쳐 liftDb 만큼 올린다.
-  var PIANO_LEVEL = { rms: 0.26, liftDb: 1.7, from: 46, span: 24 };
-  var PIANO_VOICE_GAIN = 0.48;     // 재생 음량: 콘서트홀을 켠 기타 음원과 같은 곡에서 크기가 비슷하도록 맞춘 값
-  var pianoCache = new Map();
-  var PIANO_CACHE_MAX = 64;
-
-  function renderPianoNote(ctx, midi){
-    var sr = ctx.sampleRate, P = PIANO;
-    var f0 = 440 * Math.pow(2, (midi - 69) / 12);
-    var clamp01 = function(v){ return Math.max(0, Math.min(1, v)); };
-    var B = P.inharmonic.base * Math.pow(2, Math.max(0, midi - P.inharmonic.knee) / P.inharmonic.octave);
-    var slope = P.slope.bass + (P.slope.treble - P.slope.bass) * clamp01((midi - 40) / 32);
-    var feltHz = P.felt.hz * Math.pow(2, (midi - 48) / P.felt.octave);
-    var upperDb = -P.upper.db * clamp01((midi - P.upper.from) / P.upper.span);
-    var fastDb = P.fast.db + P.fast.perSemitone * Math.max(0, midi - 48);
-    var slowShare = Math.pow(10, (P.slow.db + P.slow.perSemitone * (midi - 40)) / 20);
-    var slowStep = Math.pow(10, -P.slow.decay / 20 / sr);
-    var len = Math.floor(sr * P.duration);
-    var string = new Float32Array(len), n;
-
-    for (var k = 1; k <= P.maxPartials; k++){
-      var fk = k * f0 * Math.sqrt(1 + B * k * k);
-      if (fk > P.maxHz || fk > sr * 0.45) break;
-      var comb = Math.max(Math.abs(Math.sin(Math.PI * k * P.strike)), P.dipFloor);
-      var db = 20 * Math.log10(comb) - slope * Math.log2(k)
-        - 10 * Math.log10(1 + Math.pow(fk / feltHz, P.felt.order)) + (k > 1 ? upperDb : 0);
-      var amp = Math.pow(10, db / 20);
-      if (amp < 1e-3) continue; // 기음 대비 -60dB 아래 배음은 들리지 않아 렌더링하지 않는다
-      var fastStep = Math.pow(10, -(fastDb + P.fast.perKHz * fk / 1000) / 20 / sr);
-      var eFast = amp * (1 - slowShare), eSlow = amp * slowShare;
-      // sin을 매 샘플 계산하지 않고 복소 회전으로 누적 (렌더링 속도)
-      var w = 2 * Math.PI * fk / sr, cs = Math.cos(w), sn = Math.sin(w), re = 1, im = 0;
-      for (n = 0; n < len; n++){
-        string[n] += (eFast + eSlow) * im;
-        var nr = re * cs - im * sn;
-        im = re * sn + im * cs;
-        re = nr;
-        eFast *= fastStep;
-        eSlow *= slowStep;
-        if ((n & 1023) === 0 && eFast + eSlow < 1e-4) break;
-      }
-    }
-    var attackLen = Math.min(len, Math.floor(sr * P.attackMs / 1000 * 8));
-    for (n = 0; n < attackLen; n++) string[n] *= 1 - Math.exp(-n / (sr * P.attackMs / 1000));
-
-    // 복현: 같은 현 소리를 아주 살짝 다른 속도로 읽어 더한다(처음엔 같은 위상, 시간이 지나며 맥놀이)
-    var cents = midi >= 48 ? [0, P.unisonCents, -0.8 * P.unisonCents] : [0.5 * P.unisonCents, -0.5 * P.unisonCents];
-    var buf = ctx.createBuffer(1, len, sr);
-    var out = buf.getChannelData(0);
-    cents.forEach(function(c){
-      var r = Math.pow(2, c / 1200);
-      for (var i = 0; i < len; i++){
-        var pos = i * r, i0 = Math.floor(pos);
-        if (i0 + 1 >= len) break;
-        var fr = pos - i0;
-        out[i] += (string[i0] * (1 - fr) + string[i0 + 1] * fr) / cents.length;
-      }
-    });
-
-    var early = Math.min(len, Math.floor(sr * 0.25)), sumSq = 0;
-    for (n = 0; n < early; n++) sumSq += out[n] * out[n];
-    var rms = Math.sqrt(sumSq / Math.max(1, early));
-    var level = PIANO_LEVEL.rms * Math.pow(10, PIANO_LEVEL.liftDb * clamp01((midi - PIANO_LEVEL.from) / PIANO_LEVEL.span) / 20);
-    var nrm = rms > 0 ? level / rms : 1;
-    for (n = 0; n < len; n++) out[n] *= nrm;
-
-    // 해머 타격음: 짧은 펠트 마찰 노이즈와 소리판의 낮은 쿵 소리
-    var rnd = seededRandom(midi * 7919 + 5), lp = 0, cNoise = 1 - Math.exp(-2 * Math.PI * 2500 / sr);
-    var hammerLen = Math.min(len, Math.floor(sr * 0.06));
-    for (n = 0; n < hammerLen; n++){
-      var th = n / sr;
-      lp += cNoise * ((rnd() * 2 - 1) - lp);
-      out[n] += P.hammer * level * (1.5 * Math.exp(-th / 0.006) * lp + Math.exp(-th / 0.02) * Math.sin(2 * Math.PI * 95 * th));
-    }
-
-    var rampLen = Math.max(1, Math.floor(sr * 0.001)), fade = Math.floor(sr * NATURAL_TAIL_FADE);
-    for (n = 0; n < len; n++){
-      var s = out[n] * (n < rampLen ? n / rampLen : 1) * (n > len - fade ? (len - n) / fade : 1);
-      if (s > 0.95) s = 0.95 + 0.05 * Math.tanh((s - 0.95) / 0.05);
-      else if (s < -0.95) s = -0.95 + 0.05 * Math.tanh((s + 0.95) / 0.05);
-      out[n] = s;
-    }
-    return buf;
-  }
-
-  function getPianoBuffer(midi){
-    var buf = pianoCache.get(midi);
-    if (buf){
-      pianoCache.delete(midi); // 최근 사용 순서 갱신 (LRU)
-    } else {
-      buf = renderPianoNote(actx, midi);
-      if (pianoCache.size >= PIANO_CACHE_MAX) pianoCache.delete(pianoCache.keys().next().value);
-    }
-    pianoCache.set(midi, buf);
-    return buf;
-  }
-
-  // 피아노 음원 보이스: 렌더링해 둔 버퍼를 재생한다. 감쇠는 버퍼 안에 있어 엔벨로프는 음을 끊을 때만 쓴다(KS 보이스와 같은 규칙).
-  // 피아노에는 기타 주법 음색이 없어 하모닉스만 작게 낸다.
-  function buildClassicVoice(midi, t, dur, scale, isBass, artOrApo, isFx, exactDuration, hardStopAt, naturalDecay, strNo, glide){
-    var art = ksArticulationKey(artOrApo);
-    exactDuration = !!exactDuration && !naturalDecay;
-    var src = actx.createBufferSource();
-    src.buffer = getPianoBuffer(midi);
-    if (glide){
-      // 슬라이드: 출발 음 높이에서 제 높이로 미끄러진다(재생 속도 비율)
-      src.playbackRate.setValueAtTime(Math.pow(2, (glide.fromMidi - midi) / 12), t);
-      src.playbackRate.exponentialRampToValueAtTime(1, t + glide.sec);
-    } else {
-      src.playbackRate.setValueAtTime(1, t);
-    }
-    var g = actx.createGain();
-    g.gain.setValueAtTime(PIANO_VOICE_GAIN * (art === 'harmonic' ? 0.72 : 1) * scale, t);
-    var relAt = exactDuration ? t + dur : t + Math.max(0.06, dur * 0.75);
-    if (!naturalDecay) g.gain.setTargetAtTime(0, relAt, isFx ? 0.06 : 0.035);
-    var stopAt = naturalDecay
-      ? t + src.buffer.duration
-      : Math.min(t + src.buffer.duration, relAt + 0.4);
-    if (exactDuration || naturalDecay) stopAt = boundExactVoiceStop(stopAt, hardStopAt);
-    src.connect(g);
-    src.start(t);
-    src.stop(stopAt);
     return { out: g, srcs: [src], stopAt: stopAt, pitchParams: [{ param: src.playbackRate, base: 1 }], bufferDuration: src.buffer.duration };
   }
 
@@ -832,9 +680,7 @@
       if (glide && continueRingingVoice(sNo, midi, t, glide.fromMidi, glide.sec, hardStopAt)) return;
       if (legatoFrom != null && continueRingingVoice(sNo, midi, t, legatoFrom, 0, hardStopAt)) return;
     }
-    var voice = appState.synthEngine === 'classic'
-      ? buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide)
-      : buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide);
+    var voice = buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide);
 
     // 같은 줄 재탄현 시 이 보이스만 독립적으로 끊을 수 있도록 엔벨로프 뒤에 별도 감쇠 게인을 둠
     var damp = actx.createGain();
@@ -895,7 +741,6 @@
   }
 
   function addSympatheticResonance(midi, t, scale, playedStr){
-    if (appState.synthEngine === 'classic') return;
     if (!appState.acousticFx || !(appState.sympAmount > 0)) return;
     var capo = curCapo();
     var f = 440 * Math.pow(2, (midi - 69) / 12);

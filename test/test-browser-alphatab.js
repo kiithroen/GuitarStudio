@@ -1363,10 +1363,10 @@ async function testPlaybackLoudness(client, httpPort) {
       await navigate(practiceUrl, practiceReady);
       const appSide = await client.evaluate(`(async function(){
         var savedSongId = curSong.id;
-        var saved = { synthEngine:appState.synthEngine, acousticFx:appState.acousticFx, guitarVol:appState.guitarVol, clickMode:appState.clickMode, loopStart:appState.loopStart, loopEnd:appState.loopEnd };
+        var saved = { acousticFx:appState.acousticFx, guitarVol:appState.guitarVol, clickMode:appState.clickMode, loopStart:appState.loopStart, loopEnd:appState.loopEnd };
         window.open = function(){ return {}; };
         changeSongById(${JSON.stringify(songId)});
-        appState.synthEngine = 'ks'; appState.acousticFx = true; appState.guitarVol = 1; appState.clickMode = 'off';
+        appState.acousticFx = true; appState.guitarVol = 1; appState.clickMode = 'off';
         ensureAudioCtx();
         if (actx.state !== 'running') await actx.resume();
         updateGuitarVolume();
@@ -1416,10 +1416,10 @@ async function testPlaybackLoudness(client, httpPort) {
     await navigate(practiceUrl, practiceReady);
     const clickAppSide = await client.evaluate(`(async function(){
       var savedSongId = curSong.id;
-      var saved = { synthEngine:appState.synthEngine, acousticFx:appState.acousticFx, guitarVol:appState.guitarVol, vol:appState.vol, clickMode:appState.clickMode, loopStart:appState.loopStart, loopEnd:appState.loopEnd };
+      var saved = { acousticFx:appState.acousticFx, guitarVol:appState.guitarVol, vol:appState.vol, clickMode:appState.clickMode, loopStart:appState.loopStart, loopEnd:appState.loopEnd };
       window.open = function(){ return {}; };
       changeSongById(${JSON.stringify(CLICK_SONG_ID)});
-      appState.synthEngine = 'ks'; appState.acousticFx = true; appState.guitarVol = 0; appState.vol = 1; appState.clickMode = 'all';
+      appState.acousticFx = true; appState.guitarVol = 0; appState.vol = 1; appState.clickMode = 'all';
       ensureAudioCtx();
       if (actx.state !== 'running') await actx.resume();
       updateGuitarVolume();

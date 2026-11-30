@@ -2067,12 +2067,6 @@
     $('#guideSoundBtn').setAttribute('aria-pressed', String(appState.guideSound));
     $('#guideSoundBtn').setAttribute('data-active', String(appState.guideSound));
     $('#guideSoundBtn').textContent = appState.guideSound ? '가이드음' : '가이드음 끔';
-    var isKs = appState.synthEngine !== 'classic';
-    $('#engineBtn').setAttribute('data-active', String(isKs));
-    $('#engineBtn').textContent = isKs ? '기타' : '피아노';
-    $('#engineBtn').title = isKs
-      ? '기타 음원(Karplus-Strong 물리 모델) 사용 중 (클릭하면 피아노 음원으로 전환)'
-      : '피아노 음원(가이드 톤) 사용 중 (클릭하면 기타 음원으로 전환)';
     updateAudioOffsetBadge();
     var defBpm = curSong ? (Number(curSong.bpm) || 64) : 64;
     if ($('#defaultBpmTxt')) $('#defaultBpmTxt').textContent = defBpm;
@@ -2228,19 +2222,6 @@
     saveAppState();
   });
 
-  $('#engineBtn').addEventListener('click', function(){
-    appState.synthEngine = appState.synthEngine === 'classic' ? 'ks' : 'classic';
-    updateAudioFxRouting();
-    syncConsoleUI();
-    saveAppState();
-    // 두 음원 차이를 바로 비교할 수 있도록 정지 상태에서는 짧은 저음+멜로디 프리뷰 재생
-    if (!isPlaying && appState.guideSound){
-      ensureAudioCtx();
-      var now = actx.currentTime + 0.02;
-      playGuitarNote(45, 1.4, now, 1.12, null, 5);
-      playGuitarNote(64, 1.0, now + 0.014, 1.0, 'apoyando', 1);
-    }
-  });
 
   $('#playBtn').addEventListener('click', function(){
     if (isPlaying) stopPractice();

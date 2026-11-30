@@ -322,9 +322,9 @@ function testTempoRampNormalization(){
   assert.deepEqual(loadState({ tempoTargets: { a: 90, b: 10, c: 999, d: 'bad', '': 80 } }).targets, { a: 90, b: 30, c: 240 }, 'tempoTargets clamps valid entries and drops invalid ones');
 }
 
-// 콘서트홀은 항상 켠다: 저장된 옛 acousticFx 값과 음원에 상관없이 켜진다
+// 콘서트홀은 항상 켜고 가이드 음원은 기타 하나다: 저장된 옛 acousticFx·synthEngine 값은 쓰지 않는다
 function testConcertHallAlwaysOn(){
-  function loadedHall(saved){
+  function loaded(saved){
     const store = { 'gs.state': JSON.stringify(saved) };
     const sb = {
       console, document: {}, Math, JSON, Date, Promise, Object, Array, Number, String, Map, Set,
@@ -333,11 +333,12 @@ function testConcertHallAlwaysOn(){
     sb.window = sb;
     const ctx = vm.createContext(sb);
     for (const script of ['src/storage.js', 'src/app-state.js']) vm.runInContext(fs.readFileSync(path.join(root, script), 'utf8'), ctx, { filename: script });
-    return vm.runInContext('appState.acousticFx', ctx);
+    return JSON.parse(vm.runInContext('JSON.stringify({ hall: appState.acousticFx, hasEngine: "synthEngine" in appState })', ctx));
   }
   for (const stored of [true, false, undefined, 'off']){
-    for (const engine of ['ks', 'classic']){
-      assert.equal(loadedHall({ acousticFx: stored, synthEngine: engine }), true, 'the concert hall is on for ' + engine + ' (stored ' + stored + ')');
+    for (const engine of ['ks', 'classic', undefined]){
+      assert.deepEqual(loaded({ acousticFx: stored, synthEngine: engine }), { hall: true, hasEngine: false },
+        'the concert hall is on and no engine choice is kept (stored hall ' + stored + ', engine ' + engine + ')');
     }
   }
 }
@@ -352,7 +353,7 @@ async function main(){
   const scriptTags = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   const scripts = scriptTags.map(src => src.split('?')[0]);
   assert.deepEqual(scripts, ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js']);
-  assert.ok(scriptTags.every(src => src.endsWith('?v=piano-buffer-2')), 'every app script uses the shared revision');
+  assert.ok(scriptTags.every(src => src.endsWith('?v=guitar-only-1')), 'every app script uses the shared revision');
   for (const id of ['editInInputBtn', 'resetScoreDraftBtn', 'scoreDraftStatus', 'copyCurSongTsvBtn']){
     assert.match(html, new RegExp('id="' + id + '"'), 'draft UI includes #' + id);
   }
@@ -946,9 +947,9 @@ async function main(){
       sandbox.dispatchWindowKey({ key: 'ㄱ', code: 'KeyR' });
       assert.equal(context.appState.loopEnable, prevLoop, 'Korean ㄱ toggles loopEnable back');
 
-      // 콘서트홀은 끄는 화면이 없다: 버튼·음색 창 안내·도움말 줄이 없고 F 키도 바꾸지 않는다
-      for (const id of ['toggleFxBtn', 'toneFxNote', 'toneFxOnBtn']){
-        assert.doesNotMatch(html, new RegExp('id="' + id + '"'), 'index.html has no concert hall control #' + id);
+      // 콘서트홀은 끄는 화면이 없고 음원도 고르지 않는다: 버튼·음색 창 안내·도움말 줄이 없고 F 키도 바꾸지 않는다
+      for (const id of ['toggleFxBtn', 'toneFxNote', 'toneFxOnBtn', 'engineBtn']){
+        assert.doesNotMatch(html, new RegExp('id="' + id + '"'), 'index.html has no concert hall or engine control #' + id);
       }
       assert.doesNotMatch(html, /드라이 톤 토글/, 'the help table has no concert hall shortcut');
       for (const key of ['f', 'F', 'ㄹ']){
