@@ -190,23 +190,25 @@
     });
   }
 
-  // 어쿠스틱 우드블록(Woodblock) 메트로놈 클릭 (#volRange '클릭음' 슬라이더로 독립 조절, 0이면 무음)
+  // 메트로놈 클릭(#volRange '클릭음' 슬라이더로 독립 조절, 0이면 무음). 기타 소리가 적은 높은 대역의 짧은 사인 틱이라
+  // 음을 치는 박에서도 기타 소리에 묻히지 않는다. 강박·보통 박·셋잇단 안쪽 박의 높이(Hz)가 CLICK_FREQ 다.
+  var CLICK_FREQ = { accent: 3600, beat: 3000, sub: 2500 };
   function scheduleMetronomeClick(t, isAccent, isSubBeat){
     if (appState.vol <= 0.01) return;
     ensureAudioCtx();
     var o = actx.createOscillator();
     var g = actx.createGain();
-    o.type = 'triangle';
-    var startFreq = isAccent ? 920 : (isSubBeat ? 540 : 700);
-    var endFreq = isAccent ? 380 : (isSubBeat ? 250 : 310);
-    var amp = isAccent ? 0.36 : (isSubBeat ? 0.09 : 0.21);
-    var clickDur = isSubBeat ? 0.024 : 0.034;
+    o.type = 'sine';
+    var freq = isAccent ? CLICK_FREQ.accent : (isSubBeat ? CLICK_FREQ.sub : CLICK_FREQ.beat);
+    var amp = isAccent ? 0.34 : (isSubBeat ? 0.072 : 0.19);
+    var clickDur = 0.03;
 
-    o.frequency.setValueAtTime(startFreq, t);
-    o.frequency.exponentialRampToValueAtTime(endFreq, t + clickDur);
+    // 첫 순간 살짝 높게 시작해 제 높이로 떨어지는 짧은 틱
+    o.frequency.setValueAtTime(freq * 1.08, t);
+    o.frequency.exponentialRampToValueAtTime(freq, t + 0.012);
 
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(Math.max(0.0002, appState.vol * amp), t + 0.002);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, appState.vol * amp), t + 0.001);
     g.gain.exponentialRampToValueAtTime(0.0001, t + clickDur);
     o.connect(g);
     g.connect(clickBus || actx.destination);

@@ -387,11 +387,89 @@ async function testSlideGlidesRingingNote(client){
     Math.min.apply(null, plucks.map(item => item.jumpDb)).toFixed(1) + ' dB)\n');
 }
 
+// 메트로놈 클릭이 기타 소리에 묻히지 않는지: 내장곡 앞 네 마디를 기타 소리만, 클릭만 따로 오프라인 렌더링해
+// 박마다 클릭 시작 35ms의 1/3옥타브 대역 크기를 견준다. 어느 한 대역에서라도 클릭이 기타보다 CLICK_MARGIN_DB 이상 크면 들린다고 본다.
+async function testClickAudibleOverGuitar(client){
+  const CLICK_MARGIN_DB = 3;
+  const render = await client.evaluate(`(async function(){
+    var saved = { actx:window.actx, outGain:window.outGain, clickBus:window.clickBus, guitarBus:window.guitarBus,
+      dryGainNode:window.dryGainNode, wetGainNode:window.wetGainNode, reverbNode:window.reverbNode,
+      bodyModes:window.bodyModes, trackedGuideVoices:window.trackedGuideVoices, stringVoices:window.stringVoices,
+      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine, vol:appState.vol };
+    var rate = 48000, start = 0.1, N = 2048, WINDOW = Math.round(0.035 * rate), MEASURES = 4;
+    var bandsHz = []; for (var f = 125; f < 12000; f *= Math.pow(2, 1 / 3)) bandsHz.push(f);
+    function fft(re, im){
+      var n = re.length;
+      for (var i = 1, j = 0; i < n; i++){ var bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+        if (i < j){ var t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+      for (var len = 2; len <= n; len <<= 1){
+        var ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+        for (var s = 0; s < n; s += len){ var cr = 1, ci = 0;
+          for (var k = 0; k < len / 2; k++){ var a = s + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+            re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; var nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } } }
+    }
+    function bandLevels(x, t){
+      var i0 = Math.floor(t * rate), re = new Float64Array(N), im = new Float64Array(N);
+      for (var i = 0; i < WINDOW; i++) re[i] = x[i0 + i] || 0;
+      fft(re, im);
+      return bandsHz.map(function(fc){ var lo = fc / Math.pow(2, 1 / 6), hi = fc * Math.pow(2, 1 / 6), sum = 0;
+        for (var k = Math.ceil(lo * N / rate); k <= Math.floor(hi * N / rate); k++) sum += re[k] * re[k] + im[k] * im[k];
+        return 10 * Math.log10(sum + 1e-12); });
+    }
+    async function renderPart(engine, song, beats, slot, withGuitar){
+      var ctx = new OfflineAudioContext(1, Math.ceil(rate * (start + beats.length * slot + 0.5)), rate);
+      ctx.resume = function(){ return Promise.resolve(); };
+      window.actx = ctx; window.outGain = null; window.clickBus = null; window.guitarBus = null;
+      window.dryGainNode = null; window.wetGainNode = null; window.reverbNode = null; window.bodyModes = [];
+      window.trackedGuideVoices = []; window.stringVoices = {};
+      appState.acousticFx = false; appState.bodyAmount = 0; appState.sympAmount = 0; appState.synthEngine = engine; appState.vol = 0.55;
+      ensureAudioCtx(); dryGainNode.gain.value = 0.88; wetGainNode.gain.value = 0;
+      beats.forEach(function(item, index){
+        var t = start + index * slot;
+        if (withGuitar) scheduleBeatGuide(item.beat, { startTime:t, slotDuration:slot, measures:song.measures, maxDurationSlots:beats.length - index, capo:getSongCapo(song) });
+        else scheduleMetronomeClick(t, item.accent, false);
+      });
+      return (await ctx.startRendering()).getChannelData(0);
+    }
+    var songIds = ['builtin-lv1-butterfly', 'builtin-lv6-romance-full'], results = [];
+    try {
+      for (var id of songIds){
+        var song = allSongs.find(function(item){ return item.id === id; });
+        if (!song) throw new Error('click audibility song is missing: ' + id);
+        var slot = 60 / Number(song.bpm), beats = [];
+        song.measures.slice(0, MEASURES).forEach(function(measure){ measure.beats.forEach(function(beat, index){ beats.push({ beat:beat, accent:index === 0 }); }); });
+        for (var engine of ['ks', 'classic']){
+          var guitar = await renderPart(engine, song, beats, slot, true), click = await renderPart(engine, song, beats, slot, false);
+          var margins = beats.map(function(item, index){
+            var t = start + index * slot, g = bandLevels(guitar, t), c = bandLevels(click, t);
+            return Math.max.apply(null, c.map(function(level, band){ return level - g[band]; }));
+          });
+          results.push({ id:id, engine:engine, margins:margins });
+        }
+      }
+    } finally {
+      Object.keys(saved).forEach(function(key){
+        if (['acousticFx', 'bodyAmount', 'sympAmount', 'synthEngine', 'vol'].indexOf(key) >= 0) appState[key] = saved[key]; else window[key] = saved[key];
+      });
+    }
+    return results;
+  })()`);
+  assert.equal(render.length, 4, 'two songs are checked with KS and classic');
+  render.forEach(item => {
+    const masked = item.margins.map((margin, index) => [index, margin]).filter(entry => entry[1] < CLICK_MARGIN_DB);
+    assert.equal(masked.length, 0, 'every click stands ' + CLICK_MARGIN_DB + ' dB above the guitar in some band (' + item.engine + ' ' + item.id +
+      ', masked beats ' + JSON.stringify(masked.map(entry => [entry[0], +entry[1].toFixed(1)])) + ')');
+  });
+  process.stdout.write('Browser checkpoint: metronome clicks stand above the guitar on every beat (lowest margin ' +
+    Math.min.apply(null, render.map(item => Math.min.apply(null, item.margins))).toFixed(1) + ' dB)\n');
+}
+
 async function main() {
   await runBrowserSuite(async ({ cdp }) => {
     await cdp.evaluate('(async function(){ ensureAudioCtx(); if (window.actx && window.actx.state === "suspended") await window.actx.resume(); })()');
     await testConcertHallOfflineRender(cdp);
     await testSlideGlidesRingingNote(cdp);
+    await testClickAudibleOverGuitar(cdp);
     process.stdout.write('Result: browser audio offline-render suite passed (0 console errors)\n');
   });
 }

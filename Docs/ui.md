@@ -33,6 +33,7 @@
 - 템포 올림이 BPM을 올리면 다음 바퀴 카운트인도 새 BPM으로 센다.
 - 콘솔 박자 칸은 두 줄이다. 첫 줄은 `박자`·`클릭 모드`, 둘째 줄은 `클릭음`·`연주음`이다. 구조화 악보(`curSong.type === 'structured'`)일 때 `박자`(`#beatsSelect`)는 마디 칸 수가 고정되어 있어 `disabled`로 잠그고 툴팁(`곡 악보에 고정된 박자 (악보 편집 화면에서 변경 가능)`)을 둔다. 이미지 악보(`curSong.type === 'image'`)에서만 선택할 수 있다.
 - `클릭음`(`#volRange`)은 `appState.vol`(0~2, 화면 0~200%)이고 클릭 gain은 `vol` × 클릭별 진폭이다.
+- 클릭 소리(`scheduleMetronomeClick`)는 기타 소리가 적은 높은 대역의 짧은 사인 틱이라 음을 치는 박에서도 기타 소리에 묻히지 않는다. 높이는 `CLICK_FREQ`(강박 > 보통 박 > 셋잇단 안쪽 박)다. 브라우저 오디오 테스트(`testClickAudibleOverGuitar`)가 내장곡 앞 네 마디에서 박마다 클릭이 어느 1/3옥타브 대역에서든 기타 소리보다 3 dB 이상 큰지 본다.
 - `연주음`(`#guitarVolRange`)은 `appState.guitarVol`(0~1, 화면 0~100%, 기본 100%)이고 기타 소리 전부가 지나는 `guitarBus`의 gain으로 `updateGuitarVolume`이 짧은 램프로 반영한다. 클릭 버스(`clickBus`)는 영향받지 않는다. 악보 입력 화면도 같은 `audio.js`를 쓰므로 같이 적용된다.
 - 저장된 값이 숫자가 아니거나 범위 밖이면 `src/app-state.js`가 기본값으로 되돌린다.
 
