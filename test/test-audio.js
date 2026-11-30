@@ -7,15 +7,12 @@ const vm = require('node:vm');
 const parser = require('../src/parser.js');
 
 const guideSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'guide.js'), 'utf8');
-const samplerSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'sampler.js'), 'utf8');
 const audioSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'audio.js'), 'utf8');
-// 마스터 리미터와 음원 표는 app-state.js 의 공통 정의다. 화면에서처럼 audio.js 앞에 그 부분만 같이 싣는다.
+// 마스터 리미터는 app-state.js 의 공통 함수다. 화면에서처럼 audio.js 앞에 그 함수만 같이 싣는다.
 const appStateSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'app-state.js'), 'utf8');
 const limiterMatch = appStateSource.match(/\n  function createMasterLimiter\(ctx\)\{[\s\S]*?\n  \}\n/);
 assert.ok(limiterMatch, 'app-state.js defines createMasterLimiter');
-const engineMatch = appStateSource.match(/\n  var SYNTH_ENGINES = [\s\S]*?\n  function sampledFallbackEngine\(engine\)\{[^\n]*\}\n/);
-assert.ok(engineMatch, 'app-state.js defines SYNTH_ENGINES through sampledFallbackEngine');
-const limiterSource = limiterMatch[0] + engineMatch[0];
+const limiterSource = limiterMatch[0];
 
 function makeContext(capo, acousticFx){
   const oscillators = [];
@@ -86,11 +83,10 @@ function makeContext(capo, acousticFx){
     getFlatImageBar(index){ return context.imageBars[index]; },
     parseNoteToken(token){ return context.imageNote; },
     imageBars: [], imageNote: null,
-    setTimeout, clearTimeout,
     console
   };
   vm.createContext(context);
-  vm.runInContext(guideSource + '\n' + limiterSource + '\n' + samplerSource + '\n' + audioSource +'\nthis.__audioHooks = { addSympatheticResonance, warmKsCache, buildKsVoice, buildClassicVoice, buildSampledVoice, GuitarSampler, getClassicPeriodicWave, renderKsString, getNaturalDecayProfile, ksDesign, ksArticulationKey, getKsBuffer: function(midi, art, str){ return getKsBuffer(midi, art, str); }, getBodyModes: function(){ return bodyModes; }, DRY_BODY_RATIO: DRY_BODY_RATIO, BODY_MODES: BODY_MODES, legacyToneDuration, dampSameStringVoices, trackGuideVoice, stopGuitarNotes, ensureAudioCtx, updateAudioFxRouting, updateGuitarVolume, scheduleMetronomeClick, getBuses: function(){ return { guitarBus, clickBus }; }, getFxNodes: function(){ return { dryGainNode, wetGainNode }; }, replaceGetKsBuffer: function(fn){ getKsBuffer = fn; } };', context);
+  vm.runInContext(guideSource + '\n' + limiterSource + '\n' + audioSource +'\nthis.__audioHooks = { addSympatheticResonance, warmKsCache, buildKsVoice, buildClassicVoice, getClassicPeriodicWave, renderKsString, getNaturalDecayProfile, ksDesign, ksArticulationKey, getKsBuffer: function(midi, art, str){ return getKsBuffer(midi, art, str); }, getBodyModes: function(){ return bodyModes; }, DRY_BODY_RATIO: DRY_BODY_RATIO, BODY_MODES: BODY_MODES, legacyToneDuration, dampSameStringVoices, trackGuideVoice, stopGuitarNotes, ensureAudioCtx, updateAudioFxRouting, updateGuitarVolume, scheduleMetronomeClick, getBuses: function(){ return { guitarBus, clickBus }; }, getFxNodes: function(){ return { dryGainNode, wetGainNode }; }, replaceGetKsBuffer: function(fn){ getKsBuffer = fn; } };', context);
   return { context, oscillators, filters, compressors, gains };
 }
 
@@ -691,18 +687,6 @@ test('a slide keeps the ringing voice on its string and glides its pitch instead
       'classic oscillator ' + (index + 1) + ' glides to the slide target');
   });
 
-  const sampler = context.__audioHooks.GuitarSampler;
-  sampler.setInstrumentBuffers('guitar', [{ midi:49, buffer:{ duration:3 } }]);
-  context.appState.synthEngine = 'sampled-guitar';
-  context.playGuitarNote(52, 1, 12, 1, null, 6, { naturalDecay:true, hardStopAt });
-  const sampled = context.trackedGuideVoices.at(-1);
-  const sampledSources = sources;
-  context.playGuitarNote(55, 1, 13, 0.6, 'slide', 6, { naturalDecay:true, hardStopAt, glide:{ fromMidi:52, sec } });
-  assert.equal(sources, sampledSources, 'a sampled slide creates no new source');
-  const sampledRate = sampled.srcs[0].playbackRate.events.slice(-2);
-  assert.ok(sampledRate[0][0] === 'set' && Math.abs(sampledRate[0][1] - ratio(3)) < 1e-9 && sampledRate[0][2] === 13 &&
-    sampledRate[1][0] === 'exponential' && Math.abs(sampledRate[1][1] - ratio(6)) < 1e-9 && sampledRate[1][2] === 13 + sec,
-    'the sampled source glides from its shifted rate to the slide target');
 });
 
 test('a slur keeps the ringing voice and changes its pitch at once; without a ringing start note it is plucked softly', function(){
@@ -956,137 +940,6 @@ test('KS and classic register curves have no abrupt level cliffs across MIDI 54-
   const wave55 = hooks.getClassicPeriodicWave(fakeCtx, 55);
   assert.equal(wave55.imag[2], 0, 'PeriodicWave omits 2nd harmonic handled by o2');
   assert.equal(wave55.imag[3], 0, 'PeriodicWave omits 3rd harmonic handled by o3');
-});
-
-test('sampled-piano selects nearest sample with playbackRate, falls back when unloaded, and honors stop/glide/routing rules', function(){
-  const { context, oscillators } = makeContext(0, true);
-  const hooks = context.__audioHooks;
-  const sampler = hooks.GuitarSampler;
-
-  assert.equal(sampler.getStatus('piano'), 'idle', 'sampler starts idle with no eager load');
-  assert.equal(sampler.getSampleForNote('piano', 60), null, 'unloaded sampler returns null');
-
-  // 미로드(또는 에러) 상태에서 sampled-piano 재생 시 classic 오실레이터로 폴백하고 idle이면 preload를 시도
-  let preloadCalls = 0;
-  const origPreload = sampler.preload;
-  sampler.preload = function(inst, ctx){ preloadCalls++; return Promise.resolve(false); };
-  context.appState.synthEngine = 'sampled-piano';
-  context.__audioHooks.ensureAudioCtx();
-  const modes = hooks.getBodyModes();
-  modes.forEach(function(m){
-    assert.equal(m.gain.gain.value, 0, 'body modes stay disabled for sampled-piano');
-  });
-  const oscBeforeFallback = oscillators.length;
-  context.playGuitarNote(64, 0.5, 1.0, 1.0, null, 1, { naturalDecay: true });
-  assert.equal(preloadCalls, 1, 'playing sampled-piano while idle triggers preload');
-  assert.equal(oscillators.length - oscBeforeFallback, 3, 'unloaded sampled-piano falls back to classic 3-oscillator voice');
-
-  // error 상태에서도 classic으로 폴백하고 무한 재시도를 하지 않음
-  sampler.setInstrumentStatus('piano', 'error');
-  const oscBeforeErrorFallback = oscillators.length;
-  context.playGuitarNote(64, 0.5, 2.0, 1.0, null, 1, { naturalDecay: true });
-  assert.equal(preloadCalls, 1, 'error state does not trigger repeated preload on every note');
-  assert.equal(oscillators.length - oscBeforeErrorFallback, 3, 'error sampled-piano falls back to classic voice');
-  sampler.preload = origPreload;
-
-  // 가짜 샘플 버퍼 주입 후 최근접 샘플 매칭·playbackRate·glide·hardStopAt·stopGuitarNotes 검증
-  const buf60 = { duration: 2.5, id: 'C3' };
-  const buf67 = { duration: 2.2, id: 'G3' };
-  sampler.setInstrumentBuffers('piano', [
-    { midi: 60, buffer: buf60 },
-    { midi: 67, buffer: buf67 }
-  ]);
-  assert.equal(sampler.isReady('piano'), true, 'sampler reports ready when buffers are populated');
-  const s62 = sampler.getSampleForNote('piano', 62);
-  assert.equal(s62.sampleMidi, 60, 'MIDI 62 picks nearest sample C3 (60)');
-  assert.ok(Math.abs(s62.playbackRate - Math.pow(2, 2 / 12)) < 1e-9, 'playbackRate shifts up by 2 semitones');
-  const s64 = sampler.getSampleForNote('piano', 64);
-  assert.equal(s64.sampleMidi, 67, 'MIDI 64 picks nearest sample G3 (67)');
-  assert.ok(Math.abs(s64.playbackRate - Math.pow(2, -3 / 12)) < 1e-9, 'playbackRate shifts down by 3 semitones');
-
-  const oscBeforeSample = oscillators.length;
-  const glideVoice = hooks.buildSampledVoice('piano', 64, 1.0, 1.0, 1.0, false, false, true, false, 1.5, true, 1, { fromMidi: 62, sec: 0.05 });
-  assert.ok(glideVoice && glideVoice.srcs.length === 1, 'buildSampledVoice creates one AudioBufferSourceNode');
-  assert.equal(oscillators.length, oscBeforeSample, 'sampled-piano does not create fallback oscillators when ready');
-  const rateEvents = glideVoice.srcs[0].playbackRate.events;
-  assert.equal(rateEvents[0][0], 'set');
-  assert.ok(Math.abs(rateEvents[0][1] - s64.playbackRate * Math.pow(2, -2 / 12)) < 1e-9, 'slide starts from shifted source pitch');
-  assert.equal(rateEvents[1][0], 'exponential');
-  assert.ok(Math.abs(rateEvents[1][1] - s64.playbackRate) < 1e-9, 'slide arrives at target sample playbackRate');
-  assert.ok(glideVoice.stopAt <= 1.515 + 1e-9, 'hardStopAt bounds sampled voice stop time');
-
-  // playGuitarNote + stopGuitarNotes(when) 조기 정리 및 공명현 비활성화
-  context.playGuitarNote(62, 1.5, 3.0, 1.0, null, 2, { naturalDecay: true });
-  const activeSampled = context.trackedGuideVoices.at(-1);
-  assert.equal(oscillators.length, oscBeforeSample, 'sampled-piano skips sympathetic resonance oscillators');
-  hooks.stopGuitarNotes(3.2);
-  assert.ok(activeSampled.end <= 3.22, 'stopGuitarNotes cuts sampled voice early');
-
-  // warmKsCache는 sampled-piano에서 KS 버퍼를 만들지 않고 preload를 호출
-  let ksCalls = 0;
-  let warmPreloadCalls = 0;
-  hooks.replaceGetKsBuffer(function(){ ksCalls++; return { duration: 1 }; });
-  sampler.preload = function(){ warmPreloadCalls++; return Promise.resolve(true); };
-  hooks.warmKsCache({ type: 'structured', capo: 0, measures: [{ chord: '', beats: [{ kind: 'note', midi: 60 }] }] });
-  assert.equal(ksCalls, 0, 'warmKsCache skips KS synthesis in sampled-piano');
-  assert.equal(warmPreloadCalls, 1, 'warmKsCache triggers sampler preload in sampled-piano');
-});
-
-test('sampled-guitar covers the guitar range, falls back to KS while unloaded, and warms KS only until samples are ready', function(){
-  const { context, oscillators } = makeContext(0, true);
-  const hooks = context.__audioHooks;
-  const sampler = hooks.GuitarSampler;
-  const parser = require('../src/parser.js');
-  const notation = require('../src/notation.js');
-
-  // 샘플 목록: 개방현 최저음부터 1번 줄 MAX_FRET 프렛에 카포 최대까지 모든 음이 1반음 안쪽 샘플을 갖고, 파일 이름은 그 음의 플랫 표기다
-  const samples = sampler.INSTRUMENTS.guitar.samples;
-  const openMidis = parser.STRINGS.map(string => string.midi);
-  const low = Math.min.apply(null, openMidis);
-  const high = Math.max.apply(null, openMidis) + notation.MAX_FRET + parser.getSongCapo({ capo: Number.MAX_SAFE_INTEGER });
-  for (let midi = low; midi <= high; midi++){
-    const nearest = Math.min.apply(null, samples.map(entry => Math.abs(entry[0] - midi)));
-    assert.ok(nearest <= 1, 'guitar sample within one semitone of MIDI ' + midi);
-  }
-  samples.forEach(entry => assert.equal(entry[1], parser.noteNameForMidi(entry[0], true), 'guitar sample file name matches MIDI ' + entry[0]));
-
-  // 미로드: KS 보이스로 대신 내고 idle 이면 받기 시작한다. 울림통·공명현은 꺼져 있다
-  let preloadCalls = 0;
-  const origPreload = sampler.preload;
-  sampler.preload = function(){ preloadCalls++; return Promise.resolve(false); };
-  let ksCalls = 0;
-  hooks.replaceGetKsBuffer(function(){ ksCalls++; return { duration: 1 }; });
-  context.appState.synthEngine = 'sampled-guitar';
-  hooks.ensureAudioCtx();
-  hooks.getBodyModes().forEach(function(m){
-    assert.equal(m.gain.gain.value, 0, 'body modes stay disabled for sampled-guitar');
-  });
-  const oscBefore = oscillators.length;
-  context.playGuitarNote(64, 0.5, 1.0, 1.0, null, 1, { naturalDecay: true });
-  assert.equal(preloadCalls, 1, 'playing sampled-guitar while idle triggers preload');
-  assert.equal(ksCalls, 1, 'unloaded sampled-guitar falls back to the KS voice');
-  assert.equal(oscillators.length, oscBefore, 'sampled-guitar fallback creates no classic or sympathetic oscillators');
-
-  // 샘플이 준비되면 KS 를 만들지 않고 샘플 보이스를 쓴다
-  sampler.setInstrumentBuffers('guitar', [{ midi: 64, buffer: { duration: 3 } }]);
-  context.playGuitarNote(65, 0.5, 2.0, 1.0, null, 1, { naturalDecay: true });
-  assert.equal(ksCalls, 1, 'ready sampled-guitar does not build a KS voice');
-  assert.equal(context.trackedGuideVoices.at(-1).srcs.length, 1, 'ready sampled-guitar plays one buffer source');
-
-  // warmKsCache: 샘플이 준비 전이면 받기를 시작하고 대신 낼 KS 를 미리 렌더링하며, 준비되면 KS 를 만들지 않는다
-  const song = { type: 'structured', capo: 0, measures: [{ chord: '', beats: [{ kind: 'note', midi: 60 }] }] };
-  sampler.setInstrumentStatus('guitar', 'idle');
-  sampler.setInstrumentBuffers('guitar', []);
-  ksCalls = 0;
-  preloadCalls = 0;
-  hooks.warmKsCache(song);
-  assert.equal(preloadCalls, 1, 'warmKsCache starts loading guitar samples');
-  assert.ok(ksCalls > 0, 'warmKsCache warms the KS fallback while guitar samples are not ready');
-  sampler.setInstrumentBuffers('guitar', [{ midi: 64, buffer: { duration: 3 } }]);
-  ksCalls = 0;
-  hooks.warmKsCache(song);
-  assert.equal(ksCalls, 0, 'warmKsCache skips KS once guitar samples are ready');
-  sampler.preload = origPreload;
 });
 
 process.stdout.write('1..' + checks + '\n');

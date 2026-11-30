@@ -10,29 +10,6 @@
   }
   var CLICK_MODES = ['all', 'countin', 'off']; // 메트로놈 클릭: 'all' 카운트인+재생 내내 / 'countin' 카운트인만(시작할 때와 구간 반복으로 돌아갈 때, 규칙은 app.js 의 countInBeatPositions) / 'off' 카운트인 없이 바로 시작
   var TEMPO_RAMP_STEPS = [0, 3, 5, 10]; // 템포 올림 폭: 0(끔), +3, +5, +10 BPM (매 1바퀴 완주마다 상승)
-  var SYNTH_ENGINES = ['ks', 'classic', 'sampled-guitar', 'sampled-piano']; // 가이드 음원: 'ks' 기타 물리 모델 / 'classic' 피아노 합성음 / 'sampled-guitar' 나일론 기타 샘플 / 'sampled-piano' 피아노 샘플
-  // 샘플 음원: instrument 는 GuitarSampler.INSTRUMENTS 의 키, fallbackEngine 은 샘플을 아직 못 쓸 때 대신 내는 합성 음원이다.
-  var SAMPLED_ENGINES = {
-    'sampled-guitar': { instrument: 'guitar', label: '기타 샘플', fallbackEngine: 'ks', fallbackLabel: '기타 합성음' },
-    'sampled-piano': { instrument: 'piano', label: '피아노 샘플', fallbackEngine: 'classic', fallbackLabel: '피아노 합성음' }
-  };
-  function sampledInstrumentForEngine(engine){ return SAMPLED_ENGINES[engine] ? SAMPLED_ENGINES[engine].instrument : null; }
-  function sampledFallbackEngine(engine){ return SAMPLED_ENGINES[engine] ? SAMPLED_ENGINES[engine].fallbackEngine : null; }
-  // 가이드 음원은 악기(guitar·piano)와 소리 방식(synth 합성·sample 샘플)의 조합이다. 연습 화면 콘솔의 두 버튼이 이 표로 음원을 고른다.
-  var ENGINE_CHOICES = {
-    ks: { instrument: 'guitar', source: 'synth' },
-    classic: { instrument: 'piano', source: 'synth' },
-    'sampled-guitar': { instrument: 'guitar', source: 'sample' },
-    'sampled-piano': { instrument: 'piano', source: 'sample' }
-  };
-  function engineForChoice(instrument, source){
-    var found = Object.keys(ENGINE_CHOICES).filter(function(engine){
-      return ENGINE_CHOICES[engine].instrument === instrument && ENGINE_CHOICES[engine].source === source;
-    })[0];
-    return found || 'ks';
-  }
-  // 콘서트홀(리버브·울림통 공명·공명현)은 고르는 설정이 아니라 음원이 정한다: 합성 음원에는 걸고, 샘플 음원에는 걸지 않는다(녹음에 공간과 몸통 소리가 이미 들어 있다).
-  function concertHallForEngine(engine){ return !sampledInstrumentForEngine(engine); }
   var BPM_MIN = 30, BPM_MAX = 240, DEFAULT_BPM = 64;
   function clampBpm(v, fallback){
     return Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(Number(v) || fallback || DEFAULT_BPM)));
@@ -44,6 +21,7 @@
     vol: 0.55,
     guitarVol: 1,
     guideSound: true,
+    acousticFx: true, // 고품질 음향 효과 (콘서트홀 리버브, 바디 공명, 2단 서스테인) 토글
     loopEnable: true,
     loopStart: 1,
     loopEnd: 8,
@@ -51,6 +29,7 @@
     tempoTargets: {},
     audioOffsetMs: 0
   }));
+  if (typeof appState.acousticFx !== 'boolean') appState.acousticFx = true;
   if (appState.tempoRampStep == null && appState.speedTrainer === true) appState.tempoRampStep = 3;
   delete appState.speedTrainer;
   appState.tempoRampStep = TEMPO_RAMP_STEPS.indexOf(Number(appState.tempoRampStep)) >= 0 ? Number(appState.tempoRampStep) : 0;
@@ -70,9 +49,7 @@
   appState.vol = normalizeVolume(appState.vol, 0.55, 2);
   appState.guitarVol = normalizeVolume(appState.guitarVol, 1, 1);
   if (typeof appState.audioOffsetMs !== 'number') appState.audioOffsetMs = 0;
-  if (SYNTH_ENGINES.indexOf(appState.synthEngine) < 0) appState.synthEngine = 'ks'; // 가이드 음원 기본값은 기타(KS)
-  // 콘서트홀 켬 여부(오디오 코드가 읽는 실행 중 값). 저장된 옛 값은 쓰지 않고 음원에서 정한다. 음원을 바꾸면 app.js 의 setSynthEngine 이 다시 정한다.
-  appState.acousticFx = concertHallForEngine(appState.synthEngine);
+  if (appState.synthEngine !== 'classic') appState.synthEngine = 'ks'; // 기타 음원: 'ks' 물리 모델 / 'classic' 기존 합성음
   if (typeof appState.bodyAmount !== 'number') appState.bodyAmount = 1.0; // 울림통 공명 세기 (0~2, 1이 기본)
   if (typeof appState.sympAmount !== 'number') appState.sympAmount = 1.0; // 공명현 세기 (0~2, 0이면 꺼짐)
   if (['tab', 'both', 'staff', 'card'].indexOf(appState.scoreView) < 0) appState.scoreView = 'tab'; // 악보 보기 모드: 'tab' 6현 타브(기본) / 'both' 타브+오선 / 'staff' 오선 / 'card' 박자 카드

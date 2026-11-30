@@ -220,58 +220,43 @@ async function testTemporaryScoreEditor(client){
   process.stdout.write('Browser checkpoint: draft controls, toolbar geometry, TSV copy, prompts, uncertain marks, and draft loss on reload passed\n');
 }
 
-// 콘서트홀은 버튼이 없고 음원이 정한다: 소리 방식 버튼으로 샘플을 고르면 wet 이 0, 합성으로 돌아오면 CONCERT_HALL_WET_GAIN
 async function testConcertHallRouting(client){
   const routing = await client.evaluate(`(async function(){
-    var saved = { bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine, guideSound:appState.guideSound };
-    var source = document.getElementById('soundSourceBtn'), instrument = document.getElementById('instrumentBtn');
-    var wait = function(){ return new Promise(function(resolve){ setTimeout(resolve, 60); }); };
-    var snap = function(){ return { engine:appState.synthEngine, state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
-      body:bodyModes.reduce(function(sum, mode){ return sum + Math.abs(mode.gain.gain.value); }, 0), running:actx.state === 'running', bus:!!guitarBus && !!outGain }; };
-    var off, on, piano, voiceScheduled = false;
+    var saved = { acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount,
+      sympAmount:appState.sympAmount, synthEngine:appState.synthEngine };
+    var button = document.getElementById('toggleFxBtn'), off, on, voiceScheduled = false;
     try {
-      appState.guideSound = false;
-      ensureAudioCtx();
-      // 샘플 음원을 네트워크 없이 쓰도록 짧은 가짜 버퍼를 넣는다
-      GuitarSampler.setInstrumentBuffers('guitar', [{ midi: 64, buffer: actx.createBuffer(1, Math.floor(actx.sampleRate * 0.2), actx.sampleRate) }]);
-      setSynthEngine('ks');
-      await wait();
-      source.click();
-      await wait();
-      off = snap();
+      if (!appState.acousticFx){ button.click(); await new Promise(function(resolve){ setTimeout(resolve, 60); }); }
+      button.click();
+      await new Promise(function(resolve){ setTimeout(resolve, 60); });
+      off = { state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
+        running:actx.state === 'running', bus:!!guitarBus && !!outGain };
       appState.sympAmount = 0;
       playGuitarNote(64, 0.125, actx.currentTime + 0.02, 1, null, 1, { exactDuration:true });
       voiceScheduled = trackedGuideVoices.some(function(voice){ return voice.start >= actx.currentTime; });
-      source.click();
-      await wait();
-      on = snap();
-      instrument.click();
-      await wait();
-      piano = snap();
-      return { off:off, on:on, piano:piano, voiceScheduled:voiceScheduled, hallButton:!!document.getElementById('toggleFxBtn') };
+      button.click();
+      await new Promise(function(resolve){ setTimeout(resolve, 60); });
+      on = { state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
+        running:actx.state === 'running', bus:!!guitarBus && !!outGain };
+      return { initial:saved.acousticFx, off:off, on:on, voiceScheduled:voiceScheduled };
     } finally {
-      appState.bodyAmount=saved.bodyAmount; appState.sympAmount=saved.sympAmount; appState.guideSound=saved.guideSound;
-      setSynthEngine(saved.synthEngine);
-      GuitarSampler.reset();
-      stopGuitarNotes(actx.currentTime);
+      appState.acousticFx=saved.acousticFx; appState.bodyAmount=saved.bodyAmount;
+      appState.sympAmount=saved.sympAmount; appState.synthEngine=saved.synthEngine;
+      updateAudioFxRouting(); syncConsoleUI(); saveAppState(); stopGuitarNotes(actx.currentTime);
     }
   })()`);
-  const hallWet = await client.evaluate('CONCERT_HALL_WET_GAIN');
-  assert.equal(routing.hallButton, false, 'there is no concert hall button');
-  assert.deepEqual([routing.off.engine, routing.off.state], ['sampled-guitar', false], 'guitar samples turn the concert hall off');
-  assert.ok(Math.abs(routing.off.wet) < 0.001, 'the live AudioContext wet gain reaches zero for samples');
-  assert.ok(routing.off.body < 1e-6, 'body resonance is off for samples');
-  assert.ok(Math.abs(routing.off.dry - 0.88) < 0.001, 'samples keep the dry route');
-  assert.equal(routing.off.running, true, 'AudioContext remains running for samples');
-  assert.equal(routing.off.bus, true, 'guitar bus and output graph remain connected for samples');
-  assert.equal(routing.voiceScheduled, true, 'direct note scheduling remains active through the engine change');
-  assert.deepEqual([routing.on.engine, routing.on.state], ['ks', true], 'guitar synth turns the concert hall on');
-  assert.ok(Math.abs(routing.on.wet - hallWet) < 0.001, 'the live AudioContext wet gain reaches the hall level for guitar synth');
-  assert.ok(routing.on.body > 0, 'guitar synth has body resonance');
-  assert.ok(Math.abs(routing.on.dry - 0.88) < 0.001, 'guitar synth keeps the dry route');
-  assert.deepEqual([routing.piano.engine, routing.piano.state], ['classic', true], 'piano synth keeps the concert hall');
-  assert.ok(Math.abs(routing.piano.wet - hallWet) < 0.001, 'piano synth has the hall level');
-  process.stdout.write('Browser checkpoint: concert hall follows the engine (synth on, samples off) passed\n');
+  assert.equal(routing.off.state, false, 'the actual FX toggle changes app state to OFF');
+  assert.ok(Math.abs(routing.off.wet) < 0.001, 'the live AudioContext wet gain reaches zero when OFF');
+  assert.ok(Math.abs(routing.off.dry - 0.88) < 0.001, 'OFF preserves the dry route');
+  assert.equal(routing.off.running, true, 'AudioContext remains running when FX is OFF');
+  assert.equal(routing.off.bus, true, 'guitar bus and output graph remain connected when FX is OFF');
+  assert.equal(routing.voiceScheduled, true, 'direct note scheduling remains active through the FX toggle');
+  assert.equal(routing.on.state, true, 'the actual FX toggle changes app state to ON');
+  assert.ok(Math.abs(routing.on.wet - 0.35) < 0.001, 'the live AudioContext wet gain reaches the hall level when ON');
+  assert.ok(Math.abs(routing.on.dry - 0.88) < 0.001, 'ON preserves the dry route');
+  assert.equal(routing.on.running, true, 'AudioContext remains running when FX is ON');
+  assert.equal(routing.on.bus, true, 'guitar bus and output graph remain connected when FX is ON');
+  process.stdout.write('Browser checkpoint: concert hall routing ON/OFF passed\n');
 }
 
 // 클릭음(0~200%)·연주음(0~100%) 슬라이더: 연주음은 기타 버스만 낮추고 클릭 버스는 그대로, 콘솔 행은 900px·1280px 에서 가로로 넘치지 않는다
@@ -3270,8 +3255,8 @@ async function testSubdivisionCursor(client, httpPort) {
 async function main() {
   const appHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const scriptTags = [...appHtml.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
-  assert.deepEqual(scriptTags.map(src => src.split('?')[0]), ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/sampler.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js'], 'app classic scripts keep the required order');
-  assert.ok(scriptTags.every(src => src.endsWith('?v=engine-buttons-2')), 'all app scripts use the shared revision');
+  assert.deepEqual(scriptTags.map(src => src.split('?')[0]), ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js'], 'app classic scripts keep the required order');
+  assert.ok(scriptTags.every(src => src.endsWith('?v=remove-samples-1')), 'all app scripts use the shared revision');
   const htmlIds = ['editInInputBtn','resetScoreDraftBtn','scoreDraftStatus','copyCurSongTsvBtn','copyScorePromptBtn','copyProjectPromptBtn','scorePromptStatus','sheetLoadStatus','uncertainBadge'];
   htmlIds.forEach(function(id){assert.match(appHtml,new RegExp('id="'+id+'"'),'draft UI includes #'+id);});
   ['addBlankScoreBtn','blankScoreModal','undoScoreEditBtn'].forEach(function(id){assert.doesNotMatch(appHtml,new RegExp('id="'+id+'"'),'removed in-page editing UI has no #'+id);});
@@ -3389,56 +3374,6 @@ async function main() {
 
     const bassButtonAbsent = await cdp.evaluate('document.getElementById("toggleAutoBassBtn") === null');
     assert.equal(bassButtonAbsent, true, 'automatic bass accompaniment toggle is removed');
-
-    const engineButtons = await cdp.evaluate(`(async function(){
-      var instrument = document.getElementById('instrumentBtn'), source = document.getElementById('soundSourceBtn');
-      var savedEngine = appState.synthEngine;
-      var savedGuide = appState.guideSound;
-      var labels = function(){ return [instrument.textContent, source.textContent, appState.synthEngine]; };
-      var result = { removed: ['engineBtn', 'engineSelect', 'toggleFxBtn'].filter(function(id){ return !!document.getElementById(id); }),
-        initialIdle: GuitarSampler.getStatus('piano') === 'idle' && GuitarSampler.getStatus('guitar') === 'idle', cycle: [] };
-      try {
-        ensureAudioCtx();
-        var fakeBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.2), actx.sampleRate);
-        GuitarSampler.setInstrumentBuffers('piano', [{ midi: 60, buffer: fakeBuf }]);
-        appState.guideSound = false;
-        setSynthEngine('ks');
-        result.cycle.push(labels());
-        instrument.click(); result.cycle.push(labels());
-        source.click(); result.cycle.push(labels());
-        await new Promise(function(resolve){ setTimeout(resolve, 60); });
-        result.readyStatus = source.getAttribute('data-sample-status');
-        result.bodyZeroInSampled = bodyModes.every(function(m){ return Math.abs(m.gain.gain.value) < 0.001; });
-        document.getElementById('toneOpenBtn').click();
-        result.toneEngineNoteVisible = !document.getElementById('toneEngineNote').hidden;
-        document.getElementById('closeToneBtn').click();
-        instrument.click(); result.cycle.push(labels());
-        source.click(); result.cycle.push(labels());
-        result.synthStatus = source.getAttribute('data-sample-status');
-        document.getElementById('toneOpenBtn').click();
-        result.toneEngineNoteHiddenInKs = document.getElementById('toneEngineNote').hidden;
-        document.getElementById('closeToneBtn').click();
-      } finally {
-        GuitarSampler.reset();
-        appState.guideSound = savedGuide;
-        setSynthEngine(savedEngine);
-      }
-      return result;
-    })()`);
-    assert.deepEqual(engineButtons.removed, [], 'the engine dropdown and the concert hall button are removed');
-    assert.deepEqual(engineButtons.cycle, [
-      ['기타', '합성', 'ks'],
-      ['피아노', '합성', 'classic'],
-      ['피아노', '샘플', 'sampled-piano'],
-      ['기타', '샘플', 'sampled-guitar'],
-      ['기타', '합성', 'ks']
-    ], 'the instrument and sound source buttons reach all four guide sounds and show the current choice');
-    assert.equal(engineButtons.initialIdle, true, 'piano and guitar samplers stay idle on boot');
-    assert.equal(engineButtons.readyStatus, 'ready', 'the sound source button shows the loaded sample status');
-    assert.equal(engineButtons.synthStatus, null, 'synth has no sample status');
-    assert.equal(engineButtons.bodyZeroInSampled, true, 'bodyModes gains drop to 0 in sampled-piano');
-    assert.equal(engineButtons.toneEngineNoteVisible, true, '#toneEngineNote shows for sampled-piano');
-    assert.equal(engineButtons.toneEngineNoteHiddenInKs, true, '#toneEngineNote hides for ks');
     const fretboardPreview = await cdp.evaluate(`(function(){
       var originalPlay = window.playGuitarNote;
       var beforeSong = curSong.id;

@@ -322,50 +322,16 @@ function testTempoRampNormalization(){
   assert.deepEqual(loadState({ tempoTargets: { a: 90, b: 10, c: 999, d: 'bad', '': 80 } }).targets, { a: 90, b: 30, c: 240 }, 'tempoTargets clamps valid entries and drops invalid ones');
 }
 
-function testSynthEngineNormalization(){
-  function loadedEngine(saved){
-    const store = { 'gs.state': JSON.stringify(saved) };
-    const sb = {
-      console, document: {}, Math, JSON, Date, Promise, Object, Array, Number, String, Map, Set,
-      localStorage: { getItem(key){ return key in store ? store[key] : null; }, setItem(){}, removeItem(){} }
-    };
-    sb.window = sb;
-    const ctx = vm.createContext(sb);
-    for (const script of ['src/storage.js', 'src/app-state.js']) vm.runInContext(fs.readFileSync(path.join(root, script), 'utf8'), ctx, { filename: script });
-    loadedEngine.last = ctx;
-    return vm.runInContext('appState.synthEngine', ctx);
-  }
-  for (const engine of ['ks', 'classic', 'sampled-guitar', 'sampled-piano']) assert.equal(loadedEngine({ synthEngine: engine }), engine, 'saved synthEngine ' + engine + ' survives reload');
-  assert.equal(loadedEngine({ synthEngine: 'unknown' }), 'ks', 'invalid synthEngine falls back to ks');
-  assert.equal(loadedEngine({}), 'ks', 'missing synthEngine defaults to ks');
-
-  // 콘서트홀은 저장된 옛 값(acousticFx)과 상관없이 음원이 정한다: 합성은 켬, 샘플은 끔
-  const hallOf = saved => { loadedEngine(saved); return vm.runInContext('appState.acousticFx', loadedEngine.last); };
-  for (const stored of [true, false, undefined]){
-    assert.equal(hallOf({ synthEngine: 'ks', acousticFx: stored }), true, 'guitar synth always has the concert hall (stored ' + stored + ')');
-    assert.equal(hallOf({ synthEngine: 'classic', acousticFx: stored }), true, 'piano synth has the concert hall (stored ' + stored + ')');
-    assert.equal(hallOf({ synthEngine: 'sampled-guitar', acousticFx: stored }), false, 'guitar samples never get the concert hall (stored ' + stored + ')');
-    assert.equal(hallOf({ synthEngine: 'sampled-piano', acousticFx: stored }), false, 'piano samples never get the concert hall (stored ' + stored + ')');
-  }
-  const ctx = loadedEngine.last;
-  const inCtx = code => JSON.parse(vm.runInContext('JSON.stringify(' + code + ')', ctx));
-  assert.deepEqual(inCtx('Object.keys(ENGINE_CHOICES)'), inCtx('SYNTH_ENGINES'), 'every engine has one instrument and sound source choice');
-  const pairs = inCtx('SYNTH_ENGINES.map(function(engine){ return [engine, ENGINE_CHOICES[engine].instrument, ENGINE_CHOICES[engine].source]; })');
-  pairs.forEach(([engine, instrument, source]) => assert.equal(vm.runInContext('engineForChoice(' + JSON.stringify(instrument) + ', ' + JSON.stringify(source) + ')', ctx), engine, 'the choice ' + instrument + '/' + source + ' maps back to ' + engine));
-  assert.equal(new Set(pairs.map(pair => pair[1] + '/' + pair[2])).size, pairs.length, 'no two engines share a choice');
-}
-
 async function main(){
   testScoreViewNormalization();
   testVolumeNormalization();
   testTempoRampNormalization();
-  testSynthEngineNormalization();
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   document.querySelector('#storageStatus');
   const scriptTags = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   const scripts = scriptTags.map(src => src.split('?')[0]);
-  assert.deepEqual(scripts, ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/sampler.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js']);
-  assert.ok(scriptTags.every(src => src.endsWith('?v=engine-buttons-2')), 'every app script uses the shared revision');
+  assert.deepEqual(scripts, ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js']);
+  assert.ok(scriptTags.every(src => src.endsWith('?v=remove-samples-1')), 'every app script uses the shared revision');
   for (const id of ['editInInputBtn', 'resetScoreDraftBtn', 'scoreDraftStatus', 'copyCurSongTsvBtn']){
     assert.match(html, new RegExp('id="' + id + '"'), 'draft UI includes #' + id);
   }
@@ -1199,66 +1165,6 @@ async function main(){
   assert.equal(elements.get('measuresGrid').querySelectorAll('.tab-fret-pill').length, 0, 'card view creates no TAB pills');
   assert.equal(elements.get('measuresGrid').querySelectorAll('.active-sub').length, 0, 'card view marks no .active-sub');
   context.allSongs.pop();
-
-  // 가이드 음원 버튼(#instrumentBtn 기타·피아노, #soundSourceBtn 합성·샘플) 전환·저장, 음원이 정하는 콘서트홀,
-  // #guideSoundBtn(가이드음·끔), #toneModal 비-KS 안내 검증 (부팅 시 샘플 네트워크 요청 없음)
-  {
-    assert.match(html, /id="instrumentBtn"/, 'index.html includes the instrument button');
-    assert.match(html, /id="soundSourceBtn"/, 'index.html includes the sound source button');
-    for (const id of ['engineSelect', 'engineBtn', 'toggleFxBtn', 'toneFxNote', 'toneFxOnBtn']){
-      assert.doesNotMatch(html, new RegExp('id="' + id + '"'), 'removed engine/concert hall UI has no #' + id);
-    }
-    assert.doesNotMatch(html, /드라이 톤 토글/, 'the help table has no concert hall shortcut');
-    assert.equal(context.GuitarSampler.getStatus('piano'), 'idle', 'booting does not eagerly load piano samples');
-    assert.equal(context.GuitarSampler.getStatus('guitar'), 'idle', 'booting does not eagerly load guitar samples');
-    const instrumentBtn = elements.get('instrumentBtn'), sourceBtn = elements.get('soundSourceBtn');
-    const shown = () => [instrumentBtn.textContent, sourceBtn.textContent, context.appState.synthEngine, context.appState.acousticFx];
-    assert.deepEqual(shown(), ['기타', '합성', 'ks', true], 'the default is guitar synth with the concert hall');
-    const prevGuide = context.appState.guideSound;
-    context.appState.guideSound = false;
-    try {
-      await sourceBtn.click();
-      assert.deepEqual(shown(), ['기타', '샘플', 'sampled-guitar', false], 'the source button switches to guitar samples without the concert hall');
-      assert.equal(JSON.parse(localValues.get('gs.state')).synthEngine, 'sampled-guitar', 'synthEngine persists to gs.state');
-      await elements.get('toneOpenBtn').click();
-      assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for sampled-guitar');
-
-      await instrumentBtn.click();
-      assert.deepEqual(shown(), ['피아노', '샘플', 'sampled-piano', false], 'the instrument button keeps the sound source');
-      assert.equal(JSON.parse(localValues.get('gs.state')).synthEngine, 'sampled-piano');
-      await elements.get('toneOpenBtn').click();
-      assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for sampled-piano');
-
-      await sourceBtn.click();
-      assert.deepEqual(shown(), ['피아노', '합성', 'classic', true], 'piano synth has the concert hall');
-      await elements.get('toneOpenBtn').click();
-      assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for classic engine');
-
-      await instrumentBtn.click();
-      assert.deepEqual(shown(), ['기타', '합성', 'ks', true], 'back to guitar synth');
-      await elements.get('toneOpenBtn').click();
-      assert.equal(elements.get('toneEngineNote').hidden, true, '#toneEngineNote hides when ks engine is active');
-      await elements.get('closeToneBtn').click();
-
-      const guideBtn = elements.get('guideSoundBtn');
-      context.appState.guideSound = true;
-      context.syncConsoleUI();
-      assert.equal(guideBtn.textContent, '가이드음');
-      await guideBtn.click();
-      assert.deepEqual([guideBtn.textContent, guideBtn.getAttribute('data-active'), context.appState.guideSound], ['끔', 'false', false], 'the guide button reads 끔 when off');
-      await guideBtn.click();
-      assert.deepEqual([guideBtn.textContent, guideBtn.getAttribute('data-active'), context.appState.guideSound], ['가이드음', 'true', true]);
-      context.appState.guideSound = false;
-      const hallBefore = context.appState.acousticFx;
-      context.dispatchWindowKey({ key: 'f' });
-      assert.equal(context.appState.acousticFx, hallBefore, 'the F key no longer toggles the concert hall');
-    } finally {
-      context.appState.guideSound = prevGuide;
-      context.appState.synthEngine = 'ks';
-      context.syncConsoleUI();
-      context.saveAppState();
-    }
-  }
 
   process.stdout.write('Result: app VM smoke passed (versioned scripts, hand-off to score input and back, image-only persistence, fallback boot)\n');
 }

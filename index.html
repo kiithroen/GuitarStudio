@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Newsreader:ital,wght@1,400&family=Noto+Music&display=swap">
-<link rel="stylesheet" href="src/base.css?v=engine-buttons-2">
+<link rel="stylesheet" href="src/base.css?v=remove-samples-1">
 <style>
 #sheetLoadStatus{margin-top:8px;padding:7px 11px;border-radius:8px;border:1px solid var(--off);background:var(--off-soft);color:var(--off);font-weight:600}
 
@@ -59,11 +59,6 @@ input[type=range]{width:100%;margin:0;accent-color:var(--accent);height:20px}
 .fx-toggle{height:22px;padding:0 7px;border-radius:6px;border:1px solid var(--d-line);background:var(--d-bg);color:var(--d-muted);font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s}
 .fx-toggle[data-active="true"]{border-color:var(--d-ok);background:rgba(98,212,145,.12);color:var(--d-ok)}
 .fx-toggle[data-active="false"]{border-color:var(--d-line);background:var(--d-bg);color:var(--d-muted)}
-.fx-choice{color:var(--d-fg)}
-.fx-choice:hover{border-color:var(--d-fg)}
-.fx-choice[data-sample-status="loading"]{border-color:var(--d-near);color:var(--d-near)}
-.fx-choice[data-sample-status="ready"]{border-color:var(--d-ok);color:var(--d-ok)}
-.fx-choice[data-sample-status="error"]{border-color:var(--d-off);color:var(--d-off)}
 #bpmResetBtn{height:22px;background:var(--d-bg);border-color:var(--d-line);color:var(--d-muted);transition:border-color .15s,color .15s,background-color .15s}
 #bpmResetBtn:hover{border-color:var(--d-fg);color:var(--d-fg)}
 #bpmResetBtn.active{background:rgba(98,212,145,.14);border-color:var(--d-ok);color:var(--d-ok);font-weight:600}
@@ -519,8 +514,8 @@ body.practice-compact .fretboard{
           <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">
             <button type="button" class="fx-toggle" id="tapTempoBtn" title="박자에 맞춰 두 번 이상 연속으로 누르면 템포(BPM)를 맞춥니다">탭</button>
             <button type="button" class="btn sm" id="bpmResetBtn" style="height:22px;padding:0 7px;font-size:11px" title="이 악보의 기본 권장 BPM으로 초기화합니다">기본 BPM (<span id="defaultBpmTxt">64</span>)</button>
-            <button type="button" class="fx-toggle fx-choice" id="instrumentBtn" title="가이드 음원 악기입니다. 누르면 기타와 피아노를 바꿉니다">기타</button>
-            <button type="button" class="fx-toggle fx-choice" id="soundSourceBtn" title="가이드 음원 소리 방식입니다. 누르면 합성과 샘플을 바꿉니다">합성</button>
+            <button type="button" class="fx-toggle" id="engineBtn" data-active="true">기타</button>
+            <button type="button" class="fx-toggle" id="toggleFxBtn" data-active="true" title="리버브·바디공명·긴 서스테인 특수효과 토글 (단축키: F)">콘서트홀</button>
             <button type="button" class="fx-toggle" id="guideSoundBtn" data-active="true" aria-pressed="true" title="앱의 기타 연주 소리를 끄고 메트로놈만 들으며 내 실제 기타로 연습합니다 (단축키: G)">가이드음</button>
           </div>
         </div>
@@ -754,8 +749,9 @@ body.practice-compact .fretboard{
       <h2 id="toneTitle">음색 설정</h2>
       <button type="button" class="btn sm" id="closeToneBtn">닫기</button>
     </div>
-    <div id="toneEngineNote" hidden style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <span class="hint">울림통 공명과 공명현은 기타 합성 음원에서만 적용됩니다.</span>
+    <div id="toneFxNote" hidden style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <span class="hint">드라이 모드에서는 울림통·공명현 효과가 비활성화됩니다.</span>
+      <button type="button" class="btn sm primary" id="toneFxOnBtn">콘서트홀 켜기</button>
     </div>
     <div class="form-row">
       <div style="display:flex;align-items:center;gap:10px">
@@ -813,6 +809,10 @@ body.practice-compact .fretboard{
           <tr style="border-bottom:1px solid var(--line)">
             <td style="padding:7px 4px;font-weight:700"><kbd class="key-kbd">G</kbd> (또는 <kbd class="key-kbd">ㅎ</kbd>)</td>
             <td style="padding:7px 4px">가이드음(기타 소리) 켜기 / 끄기 (메트로놈 전용 전환)</td>
+          </tr>
+          <tr style="border-bottom:1px solid var(--line)">
+            <td style="padding:7px 4px;font-weight:700"><kbd class="key-kbd">F</kbd> (또는 <kbd class="key-kbd">ㄹ</kbd>)</td>
+            <td style="padding:7px 4px">콘서트홀(공명·리버브 음향) / 드라이 톤 토글</td>
           </tr>
           <tr style="border-bottom:1px solid var(--line)">
             <td style="padding:7px 4px;font-weight:700"><kbd class="key-kbd">T</kbd> (또는 <kbd class="key-kbd">ㅅ</kbd>)</td>
@@ -960,26 +960,25 @@ body.practice-compact .fretboard{
   </div>
 </div>
 
-<script src="src/storage.js?v=engine-buttons-2"></script>
-<script src="src/app-state.js?v=engine-buttons-2"></script>
-<script src="src/notation.js?v=engine-buttons-2"></script>
-<script src="src/rhythm.js?v=engine-buttons-2"></script>
-<script src="src/parser.js?v=engine-buttons-2"></script>
-<script src="src/staff-layout.js?v=engine-buttons-2"></script>
-<script src="src/staff-svg.js?v=engine-buttons-2"></script>
-<script src="src/score-drafts.js?v=engine-buttons-2"></script>
-<script src="src/score.js?v=engine-buttons-2"></script>
-<script src="src/sampler.js?v=engine-buttons-2"></script>
-<script src="src/audio.js?v=engine-buttons-2"></script>
-<script src="src/guide.js?v=engine-buttons-2"></script>
-<script src="src/image-analysis.js?v=engine-buttons-2"></script>
-<script src="src/fretboard.js?v=engine-buttons-2"></script>
-<script src="src/score-ui.js?v=engine-buttons-2"></script>
-<script src="src/sheets.js?v=engine-buttons-2"></script>
-<script src="src/score-prompt.js?v=engine-buttons-2"></script>
+<script src="src/storage.js?v=remove-samples-1"></script>
+<script src="src/app-state.js?v=remove-samples-1"></script>
+<script src="src/notation.js?v=remove-samples-1"></script>
+<script src="src/rhythm.js?v=remove-samples-1"></script>
+<script src="src/parser.js?v=remove-samples-1"></script>
+<script src="src/staff-layout.js?v=remove-samples-1"></script>
+<script src="src/staff-svg.js?v=remove-samples-1"></script>
+<script src="src/score-drafts.js?v=remove-samples-1"></script>
+<script src="src/score.js?v=remove-samples-1"></script>
+<script src="src/audio.js?v=remove-samples-1"></script>
+<script src="src/guide.js?v=remove-samples-1"></script>
+<script src="src/image-analysis.js?v=remove-samples-1"></script>
+<script src="src/fretboard.js?v=remove-samples-1"></script>
+<script src="src/score-ui.js?v=remove-samples-1"></script>
+<script src="src/sheets.js?v=remove-samples-1"></script>
+<script src="src/score-prompt.js?v=remove-samples-1"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="src/score-editor.js?v=engine-buttons-2"></script>
-<script src="src/gdrive.js?v=engine-buttons-2"></script>
-<script src="src/app.js?v=engine-buttons-2"></script>
+<script src="src/score-editor.js?v=remove-samples-1"></script>
+<script src="src/gdrive.js?v=remove-samples-1"></script>
+<script src="src/app.js?v=remove-samples-1"></script>
 </body>
 </html>

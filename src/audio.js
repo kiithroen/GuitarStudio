@@ -141,7 +141,7 @@
       // 각 모드가 짧게 울리고 모드 사이에 골이 생겨, 넓게 부풀리는 EQ보다 덜 답답한 나무 울림통 소리를 낸다.
       var bodyOut = actx.createGain();
       guitarBus.connect(bodyOut);
-      var bodyScale = appState.synthEngine === 'ks' ? (appState.acousticFx ? 1.0 : DRY_BODY_RATIO) : 0;
+      var bodyScale = appState.synthEngine === 'classic' ? 0 : (appState.acousticFx ? 1.0 : DRY_BODY_RATIO);
       bodyModes = BODY_MODES.map(function(m){
         var bp = actx.createBiquadFilter();
         bp.type = 'bandpass';
@@ -182,7 +182,7 @@
       wetGainNode.gain.setValueAtTime(wetGainNode.gain.value, now);
       wetGainNode.gain.linearRampToValueAtTime(on ? CONCERT_HALL_WET_GAIN : 0.0, now + 0.04);
     }
-    var bodyScale = appState.synthEngine === 'ks' ? (on ? 1.0 : DRY_BODY_RATIO) : 0;
+    var bodyScale = appState.synthEngine === 'classic' ? 0 : (on ? 1.0 : DRY_BODY_RATIO);
     bodyModes.forEach(function(m){
       m.gain.gain.cancelScheduledValues(now);
       m.gain.gain.setValueAtTime(m.gain.gain.value, now);
@@ -519,20 +519,9 @@
     return pos ? pos.str : null;
   }
 
-  function resolveSampledInstrument(engine){
-    return sampledInstrumentForEngine(engine);
-  }
-
-  // 연습 시작 전에 곡에 나오는 음을 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰.
-  // 샘플 음원은 샘플을 받기 시작하고, 아직 쓸 수 없으면 대신 낼 합성 음원(KS일 때)을 미리 렌더링한다.
+  // 연습 시작 전에 곡에 나오는 음을 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰
   function warmKsCache(song){
-    var sampledInst = resolveSampledInstrument(appState.synthEngine);
-    if (sampledInst){
-      if (typeof GuitarSampler === 'undefined') return;
-      if (actx) GuitarSampler.preload(sampledInst, actx);
-      if (GuitarSampler.isReady(sampledInst) || sampledFallbackEngine(appState.synthEngine) !== 'ks') return;
-    } else if (appState.synthEngine !== 'ks') return;
-    if (!song) return;
+    if (appState.synthEngine === 'classic' || !song) return;
     var capo = getSongCapo(song);
     var notes = {};
     function add(midi, art, str){
@@ -787,54 +776,6 @@
       pitchParams: [{ param: o1.frequency, base: freq }, { param: o2.frequency, base: freq * 2 }, { param: o3.frequency, base: freq * 3 }] };
   }
 
-  // 샘플 음원 악기별 음량(배율): 같은 곡에서 콘서트홀 없이 낸 샘플이 콘서트홀을 켠 같은 악기 합성 음원과 체감 크기가 비슷하도록 잰 값.
-  var SAMPLED_VOICE_GAIN = { piano: 0.46, guitar: 6.0 };
-
-  function buildSampledVoice(instrument, midi, t, dur, scale, isBass, artOrApo, isFx, exactDuration, hardStopAt, naturalDecay, strNo, glide){
-    if (typeof GuitarSampler === 'undefined') return null;
-    var sample = GuitarSampler.getSampleForNote(instrument, midi);
-    if (!sample || !sample.buffer) return null;
-    var art = ksArticulationKey(artOrApo);
-    exactDuration = !!exactDuration && !naturalDecay;
-    var baseRate = sample.playbackRate || 1;
-    var src = actx.createBufferSource();
-    src.buffer = sample.buffer;
-    if (glide){
-      src.playbackRate.setValueAtTime(baseRate * Math.pow(2, (glide.fromMidi - midi) / 12), t);
-      src.playbackRate.exponentialRampToValueAtTime(baseRate, t + glide.sec);
-    } else {
-      src.playbackRate.setValueAtTime(baseRate, t);
-    }
-
-    var g = actx.createGain();
-    var harmScale = art === 'harmonic' ? 0.72 : 1.0;
-    var peakGain = (SAMPLED_VOICE_GAIN[instrument] || 1) * harmScale * scale;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peakGain, t + 0.003);
-
-    var sampleDur = (src.buffer.duration || 0) / baseRate;
-    var stopAt;
-    if (naturalDecay){
-      var profile = getNaturalDecayProfile(midi, art, strNo);
-      var lifetime = sampleDur > 0 ? Math.min(sampleDur, profile.duration) : profile.duration;
-      if (lifetime > NATURAL_TAIL_FADE + 0.02){
-        var fadeStart = t + lifetime - NATURAL_TAIL_FADE;
-        g.gain.setValueAtTime(peakGain, fadeStart);
-        g.gain.linearRampToValueAtTime(0, t + lifetime);
-      }
-      stopAt = boundExactVoiceStop(t + lifetime, hardStopAt);
-    } else {
-      var relAt = exactDuration ? t + dur : t + Math.max(0.06, dur * 0.75);
-      g.gain.setTargetAtTime(0, relAt, isFx ? 0.06 : 0.035);
-      stopAt = sampleDur > 0 ? Math.min(t + sampleDur, relAt + 0.4) : relAt + 0.4;
-      if (exactDuration) stopAt = boundExactVoiceStop(stopAt, hardStopAt);
-    }
-    src.connect(g);
-    src.start(t);
-    src.stop(stopAt);
-    return { out: g, srcs: [src], stopAt: stopAt, pitchParams: [{ param: src.playbackRate, base: baseRate }] };
-  }
-
   // 재생 속도 비율이 sec초 동안 fromRatio에서 toRatio로 지수 램프할 때 그동안 지나가는 버퍼 길이(초)
   function glideAdvance(fromRatio, toRatio, sec){
     return Math.abs(toRatio - fromRatio) < 1e-9 ? sec * fromRatio : sec * (toRatio - fromRatio) / Math.log(toRatio / fromRatio);
@@ -904,23 +845,9 @@
       if (glide && continueRingingVoice(sNo, midi, t, glide.fromMidi, glide.sec, hardStopAt)) return;
       if (legatoFrom != null && continueRingingVoice(sNo, midi, t, legatoFrom, 0, hardStopAt)) return;
     }
-    var sampledInst = resolveSampledInstrument(appState.synthEngine);
-    var voice = null;
-    if (sampledInst){
-      voice = buildSampledVoice(sampledInst, midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
-      if (!voice){
-        if (typeof GuitarSampler !== 'undefined' && GuitarSampler.getStatus(sampledInst) === 'idle'){
-          GuitarSampler.preload(sampledInst, actx);
-        }
-        voice = sampledFallbackEngine(appState.synthEngine) === 'ks'
-          ? buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide)
-          : buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
-      }
-    } else if (appState.synthEngine === 'classic'){
-      voice = buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
-    } else {
-      voice = buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide);
-    }
+    var voice = appState.synthEngine === 'classic'
+      ? buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide)
+      : buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide);
 
     // 같은 줄 재탄현 시 이 보이스만 독립적으로 끊을 수 있도록 엔벨로프 뒤에 별도 감쇠 게인을 둠
     var damp = actx.createGain();
@@ -981,7 +908,7 @@
   }
 
   function addSympatheticResonance(midi, t, scale, playedStr){
-    if (appState.synthEngine !== 'ks') return;
+    if (appState.synthEngine === 'classic') return;
     if (!appState.acousticFx || !(appState.sympAmount > 0)) return;
     var capo = curCapo();
     var f = 440 * Math.pow(2, (midi - 69) / 12);
