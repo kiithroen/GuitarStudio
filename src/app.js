@@ -2073,14 +2073,6 @@
     $('#engineBtn').title = isKs
       ? '기타 음원(Karplus-Strong 물리 모델) 사용 중 (클릭하면 피아노 음원으로 전환)'
       : '피아노 음원(가이드 톤) 사용 중 (클릭하면 기타 음원으로 전환)';
-    if ($('#toggleFxBtn')){
-      var isFx = !!appState.acousticFx;
-      $('#toggleFxBtn').setAttribute('data-active', String(isFx));
-      $('#toggleFxBtn').textContent = isFx ? '콘서트홀' : '드라이';
-      $('#toggleFxBtn').title = isFx
-        ? '콘서트홀 풍성 음향 켜짐 (클릭 또는 F로 또렷한 드라이 톤 전환)'
-        : '또렷한 드라이 톤 켜짐 (클릭 또는 F로 풍성한 콘서트홀 전환)';
-    }
     updateAudioOffsetBadge();
     var defBpm = curSong ? (Number(curSong.bpm) || 64) : 64;
     if ($('#defaultBpmTxt')) $('#defaultBpmTxt').textContent = defBpm;
@@ -2250,20 +2242,6 @@
     }
   });
 
-  if ($('#toggleFxBtn')){
-    $('#toggleFxBtn').addEventListener('click', function(){
-      appState.acousticFx = !appState.acousticFx;
-      updateAudioFxRouting();
-      syncConsoleUI();
-      saveAppState();
-      // 청음 피드백을 위해 살짝 단음 프리뷰 재생 (연습 정지 상태일 때 사용자가 음색 차이를 바로 체감)
-      if (!isPlaying && appState.guideSound){
-        ensureAudioCtx();
-        playGuitarNote(64, 0.45, actx.currentTime + 0.02, 0.9, null);
-      }
-    });
-  }
-
   $('#playBtn').addEventListener('click', function(){
     if (isPlaying) stopPractice();
     else startPractice();
@@ -2345,9 +2323,6 @@
     } else if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ'){
       e.preventDefault();
       $('#guideSoundBtn').click();
-    } else if (e.key === 'f' || e.key === 'F' || e.key === 'ㄹ'){
-      e.preventDefault();
-      if ($('#toggleFxBtn')) $('#toggleFxBtn').click();
     } else if (e.key === 't' || e.key === 'T' || e.key === 'ㅅ'){
       e.preventDefault();
       if (curSong && curSong.type === 'structured'){
@@ -2836,7 +2811,6 @@
     $('#bodyAmountVal').textContent = b + '%';
     $('#sympAmountRange').value = s;
     $('#sympAmountVal').textContent = s ? s + '%' : '꺼짐';
-    $('#toneFxNote').hidden = !!appState.acousticFx;
   }
   $('#toneOpenBtn').addEventListener('click', function(){
     syncToneUI();
@@ -2844,14 +2818,6 @@
   });
   $('#closeToneBtn').addEventListener('click', function(){
     $('#toneModal').hidden = true;
-  });
-  // 드라이 모드에서는 슬라이더를 움직여도 들리지 않으므로 창 안에서 바로 콘서트홀로 전환
-  $('#toneFxOnBtn').addEventListener('click', function(){
-    appState.acousticFx = true;
-    updateAudioFxRouting();
-    syncConsoleUI();
-    saveAppState();
-    syncToneUI();
   });
   // 드래그 중에는 소리만 바로 반영하고, 손을 뗐을 때 저장
   $('#bodyAmountRange').addEventListener('input', function(e){

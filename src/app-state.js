@@ -21,7 +21,6 @@
     vol: 0.55,
     guitarVol: 1,
     guideSound: true,
-    acousticFx: true, // 고품질 음향 효과 (콘서트홀 리버브, 바디 공명, 2단 서스테인) 토글
     loopEnable: true,
     loopStart: 1,
     loopEnd: 8,
@@ -29,7 +28,8 @@
     tempoTargets: {},
     audioOffsetMs: 0
   }));
-  if (typeof appState.acousticFx !== 'boolean') appState.acousticFx = true;
+  // 콘서트홀(리버브·울림통 공명·공명현)은 항상 켠다. 끄는 화면이 없고 저장된 옛 값은 쓰지 않는다.
+  appState.acousticFx = true;
   if (appState.tempoRampStep == null && appState.speedTrainer === true) appState.tempoRampStep = 3;
   delete appState.speedTrainer;
   appState.tempoRampStep = TEMPO_RAMP_STEPS.indexOf(Number(appState.tempoRampStep)) >= 0 ? Number(appState.tempoRampStep) : 0;

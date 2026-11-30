@@ -5,7 +5,7 @@
 ## 툴바와 콘솔
 
 - 악보 바로 위 `#scoreToolbar`에 시작 버튼 `#compactPlayBtn`과 곡 선택 `#compactSongSelect`를 일반·콤팩트 뷰 모두 둔다. 상단 패널의 중복 곡 선택 행과 `#playBtn`은 `hidden`으로 유지한다(Space 단축키와 스모크 테스트 호환).
-- 콘솔은 2열 그리드다. 첫째(템포) 박스 헤더에 콘서트홀 버튼과 가이드음 토글 `#guideSoundBtn`(`가이드음` / `가이드음 끔`)이 `.fx-toggle` 스타일로 놓이고, `탭` 단추(`#tapTempoBtn`)는 두 번 이상 연속 타건 간격(최근 5회, 2.5초 초과 시 초기화)의 평균으로 BPM을 반영한다.
+- 콘솔은 2열 그리드다. 첫째(템포) 박스 헤더에 음원 버튼 `#engineBtn`(`기타` / `피아노`)과 가이드음 토글 `#guideSoundBtn`(`가이드음` / `가이드음 끔`)이 `.fx-toggle` 스타일로 놓이고, `탭` 단추(`#tapTempoBtn`)는 두 번 이상 연속 타건 간격(최근 5회, 2.5초 초과 시 초기화)의 평균으로 BPM을 반영한다. 콘서트홀(리버브·울림통 공명·공명현)은 버튼·단축키가 없고 항상 켜져 있다([리듬·오디오 계약](beginner-rhythm.md#오디오-출력)).
 - 640px 이상에서 툴바는 `flex-wrap: nowrap`이고 `#scoreClickHint`를 숨긴다. 임시 악보·수정 초안이 아니면 `#scoreDraftControls` 전체를 숨긴다.
 - `#rewindToFirstBtn`(Home)은 `resetToFirstMeasure`가 커서를 첫 마디로 돌리고, 반복 구간 시작이 첫 마디를 벗어나 있으면 전체 곡 기준으로 맞추며, `#structuredScoreWrap`·`#imgStageScroll`을 맨 위로 부드럽게 스크롤한다.
 - 곡 선택 바에 악보 입력 화면으로 가는 링크 `#openScoreInputLink`(`악보 입력`)를 둔다. 악보 툴바의 `악보 편집`(`#editInInputBtn`, 텍스트 악보만)과 마디 머리의 `편집` 버튼(`.score-measure-edit`, 그 마디부터 편집)이 악보 입력 화면으로 넘긴다([개발 안내](development.md#초안과-저장)).

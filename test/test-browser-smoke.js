@@ -222,41 +222,44 @@ async function testTemporaryScoreEditor(client){
 
 async function testConcertHallRouting(client){
   const routing = await client.evaluate(`(async function(){
-    var saved = { acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount,
-      sympAmount:appState.sympAmount, synthEngine:appState.synthEngine };
-    var button = document.getElementById('toggleFxBtn'), off, on, voiceScheduled = false;
+    var saved = { bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine, guideSound:appState.guideSound };
+    var engineBtn = document.getElementById('engineBtn');
+    var wait = function(){ return new Promise(function(resolve){ setTimeout(resolve, 60); }); };
+    var snap = function(){ return { engine:appState.synthEngine, state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
+      running:actx.state === 'running', bus:!!guitarBus && !!outGain }; };
+    var guitar, afterKey, piano, voiceScheduled = false;
     try {
-      if (!appState.acousticFx){ button.click(); await new Promise(function(resolve){ setTimeout(resolve, 60); }); }
-      button.click();
-      await new Promise(function(resolve){ setTimeout(resolve, 60); });
-      off = { state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
-        running:actx.state === 'running', bus:!!guitarBus && !!outGain };
+      appState.guideSound = false;
+      ensureAudioCtx();
+      if (appState.synthEngine === 'classic'){ engineBtn.click(); await wait(); }
+      guitar = snap();
       appState.sympAmount = 0;
       playGuitarNote(64, 0.125, actx.currentTime + 0.02, 1, null, 1, { exactDuration:true });
       voiceScheduled = trackedGuideVoices.some(function(voice){ return voice.start >= actx.currentTime; });
-      button.click();
-      await new Promise(function(resolve){ setTimeout(resolve, 60); });
-      on = { state:appState.acousticFx, wet:wetGainNode.gain.value, dry:dryGainNode.gain.value,
-        running:actx.state === 'running', bus:!!guitarBus && !!outGain };
-      return { initial:saved.acousticFx, off:off, on:on, voiceScheduled:voiceScheduled };
+      ['f', 'F', 'ㄹ'].forEach(function(key){ window.dispatchEvent(new KeyboardEvent('keydown', { key:key, bubbles:true })); });
+      await wait();
+      afterKey = snap();
+      engineBtn.click();
+      await wait();
+      piano = snap();
+      return { guitar:guitar, afterKey:afterKey, piano:piano, voiceScheduled:voiceScheduled, hallButton:!!document.getElementById('toggleFxBtn') };
     } finally {
-      appState.acousticFx=saved.acousticFx; appState.bodyAmount=saved.bodyAmount;
-      appState.sympAmount=saved.sympAmount; appState.synthEngine=saved.synthEngine;
+      appState.bodyAmount=saved.bodyAmount; appState.sympAmount=saved.sympAmount; appState.guideSound=saved.guideSound;
+      appState.synthEngine=saved.synthEngine;
       updateAudioFxRouting(); syncConsoleUI(); saveAppState(); stopGuitarNotes(actx.currentTime);
     }
   })()`);
-  assert.equal(routing.off.state, false, 'the actual FX toggle changes app state to OFF');
-  assert.ok(Math.abs(routing.off.wet) < 0.001, 'the live AudioContext wet gain reaches zero when OFF');
-  assert.ok(Math.abs(routing.off.dry - 0.88) < 0.001, 'OFF preserves the dry route');
-  assert.equal(routing.off.running, true, 'AudioContext remains running when FX is OFF');
-  assert.equal(routing.off.bus, true, 'guitar bus and output graph remain connected when FX is OFF');
-  assert.equal(routing.voiceScheduled, true, 'direct note scheduling remains active through the FX toggle');
-  assert.equal(routing.on.state, true, 'the actual FX toggle changes app state to ON');
-  assert.ok(Math.abs(routing.on.wet - 0.35) < 0.001, 'the live AudioContext wet gain reaches the hall level when ON');
-  assert.ok(Math.abs(routing.on.dry - 0.88) < 0.001, 'ON preserves the dry route');
-  assert.equal(routing.on.running, true, 'AudioContext remains running when FX is ON');
-  assert.equal(routing.on.bus, true, 'guitar bus and output graph remain connected when FX is ON');
-  process.stdout.write('Browser checkpoint: concert hall routing ON/OFF passed\n');
+  const hallWet = await client.evaluate('CONCERT_HALL_WET_GAIN');
+  assert.equal(routing.hallButton, false, 'there is no concert hall button');
+  for (const [label, snap, engine] of [['guitar synth', routing.guitar, 'ks'], ['after the F key', routing.afterKey, 'ks'], ['piano synth', routing.piano, 'classic']]){
+    assert.deepEqual([snap.engine, snap.state], [engine, true], 'the concert hall is on for ' + label);
+    assert.ok(Math.abs(snap.wet - hallWet) < 0.001, 'the live AudioContext wet gain is at the hall level for ' + label);
+    assert.ok(snap.dry > 0, 'the dry route stays connected for ' + label);
+    assert.equal(snap.running, true, 'AudioContext keeps running for ' + label);
+    assert.equal(snap.bus, true, 'guitar bus and output graph stay connected for ' + label);
+  }
+  assert.equal(routing.voiceScheduled, true, 'direct note scheduling stays active');
+  process.stdout.write('Browser checkpoint: concert hall always on (guitar and piano synth, F key ignored) passed\n');
 }
 
 // 클릭음(0~200%)·연주음(0~100%) 슬라이더: 연주음은 기타 버스만 낮추고 클릭 버스는 그대로, 콘솔 행은 900px·1280px 에서 가로로 넘치지 않는다
@@ -274,8 +277,11 @@ async function testVolumeSliders(client){
   const routing = await client.evaluate(`(async function(){
     var saved = { vol:appState.vol, guitarVol:appState.guitarVol };
     var wait = function(ms){ return new Promise(function(resolve){ setTimeout(resolve, ms); }); };
+    var keepAlive = null;
     try {
       ensureAudioCtx();
+      // 입력이 없는 노드는 브라우저가 처리하지 않아 gain.value 가 램프를 따라가지 않는다. 무음 소스를 이어 둔다.
+      keepAlive = actx.createConstantSource(); keepAlive.offset.value = 0; keepAlive.connect(guitarBus); keepAlive.start();
       var guitar = document.getElementById('guitarVolRange'), click = document.getElementById('volRange');
       var baseline = guitarBus.gain.value;
       guitar.value = '50'; guitar.dispatchEvent(new Event('input', { bubbles:true }));
@@ -288,6 +294,7 @@ async function testVolumeSliders(client){
       var doubled = { state:appState.vol, saved:JSON.parse(localStorage.getItem('gs.state')).vol, shown:click.value };
       return { baseline:baseline, half:half, full:full, doubled:doubled };
     } finally {
+      if (keepAlive){ keepAlive.stop(); keepAlive.disconnect(); }
       appState.vol = saved.vol; appState.guitarVol = saved.guitarVol;
       updateGuitarVolume(); syncConsoleUI(); saveAppState();
     }
@@ -3256,7 +3263,7 @@ async function main() {
   const appHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const scriptTags = [...appHtml.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   assert.deepEqual(scriptTags.map(src => src.split('?')[0]), ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js'], 'app classic scripts keep the required order');
-  assert.ok(scriptTags.every(src => src.endsWith('?v=remove-samples-1')), 'all app scripts use the shared revision');
+  assert.ok(scriptTags.every(src => src.endsWith('?v=concert-hall-on-1')), 'all app scripts use the shared revision');
   const htmlIds = ['editInInputBtn','resetScoreDraftBtn','scoreDraftStatus','copyCurSongTsvBtn','copyScorePromptBtn','copyProjectPromptBtn','scorePromptStatus','sheetLoadStatus','uncertainBadge'];
   htmlIds.forEach(function(id){assert.match(appHtml,new RegExp('id="'+id+'"'),'draft UI includes #'+id);});
   ['addBlankScoreBtn','blankScoreModal','undoScoreEditBtn'].forEach(function(id){assert.doesNotMatch(appHtml,new RegExp('id="'+id+'"'),'removed in-page editing UI has no #'+id);});
