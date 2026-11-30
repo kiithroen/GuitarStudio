@@ -3256,7 +3256,7 @@ async function main() {
   const appHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const scriptTags = [...appHtml.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   assert.deepEqual(scriptTags.map(src => src.split('?')[0]), ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/sampler.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js'], 'app classic scripts keep the required order');
-  assert.ok(scriptTags.every(src => src.endsWith('?v=sampled-piano-1')), 'all app scripts use the shared revision');
+  assert.ok(scriptTags.every(src => src.endsWith('?v=sampled-guitar-1')), 'all app scripts use the shared revision');
   const htmlIds = ['editInInputBtn','resetScoreDraftBtn','scoreDraftStatus','copyCurSongTsvBtn','copyScorePromptBtn','copyProjectPromptBtn','scorePromptStatus','sheetLoadStatus','uncertainBadge'];
   htmlIds.forEach(function(id){assert.match(appHtml,new RegExp('id="'+id+'"'),'draft UI includes #'+id);});
   ['addBlankScoreBtn','blankScoreModal','undoScoreEditBtn'].forEach(function(id){assert.doesNotMatch(appHtml,new RegExp('id="'+id+'"'),'removed in-page editing UI has no #'+id);});
@@ -3381,7 +3381,7 @@ async function main() {
       var savedEngine = appState.synthEngine;
       var savedGuide = appState.guideSound;
       var options = sel ? Array.prototype.slice.call(sel.options).map(function(o){ return { value: o.value, text: o.textContent }; }) : [];
-      var result = { hasLegacyBtn: !!legacy, options: options, initialIdle: GuitarSampler.getStatus('piano') === 'idle' };
+      var result = { hasLegacyBtn: !!legacy, options: options, initialIdle: GuitarSampler.getStatus('piano') === 'idle' && GuitarSampler.getStatus('guitar') === 'idle' };
       try {
         ensureAudioCtx();
         var fakeBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.2), actx.sampleRate);
@@ -3413,10 +3413,11 @@ async function main() {
     assert.equal(engineDropdown.hasLegacyBtn, false, 'legacy #engineBtn is removed');
     assert.deepEqual(engineDropdown.options, [
       { value: 'ks', text: '기타 (합성)' },
+      { value: 'sampled-guitar', text: '기타 (샘플)' },
       { value: 'classic', text: '피아노 (합성)' },
       { value: 'sampled-piano', text: '피아노 (샘플)' }
-    ], '#engineSelect exposes the three guide sound options');
-    assert.equal(engineDropdown.initialIdle, true, 'piano sampler stays idle on boot');
+    ], '#engineSelect exposes the four guide sound options');
+    assert.equal(engineDropdown.initialIdle, true, 'piano and guitar samplers stay idle on boot');
     assert.equal(engineDropdown.afterSwitchEngine, 'sampled-piano', '#engineSelect updates appState.synthEngine');
     assert.equal(engineDropdown.bodyZeroInSampled, true, 'bodyModes gains drop to 0 in sampled-piano');
     assert.equal(engineDropdown.toneEngineNoteVisible, true, '#toneEngineNote shows for sampled-piano');

@@ -334,7 +334,7 @@ function testSynthEngineNormalization(){
     for (const script of ['src/storage.js', 'src/app-state.js']) vm.runInContext(fs.readFileSync(path.join(root, script), 'utf8'), ctx, { filename: script });
     return vm.runInContext('appState.synthEngine', ctx);
   }
-  for (const engine of ['ks', 'classic', 'sampled-piano']) assert.equal(loadedEngine({ synthEngine: engine }), engine, 'saved synthEngine ' + engine + ' survives reload');
+  for (const engine of ['ks', 'classic', 'sampled-guitar', 'sampled-piano']) assert.equal(loadedEngine({ synthEngine: engine }), engine, 'saved synthEngine ' + engine + ' survives reload');
   assert.equal(loadedEngine({ synthEngine: 'unknown' }), 'ks', 'invalid synthEngine falls back to ks');
   assert.equal(loadedEngine({}), 'ks', 'missing synthEngine defaults to ks');
 }
@@ -349,7 +349,7 @@ async function main(){
   const scriptTags = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   const scripts = scriptTags.map(src => src.split('?')[0]);
   assert.deepEqual(scripts, ['src/storage.js', 'src/app-state.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/sampler.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js']);
-  assert.ok(scriptTags.every(src => src.endsWith('?v=sampled-piano-1')), 'every app script uses the shared revision');
+  assert.ok(scriptTags.every(src => src.endsWith('?v=sampled-guitar-1')), 'every app script uses the shared revision');
   for (const id of ['editInInputBtn', 'resetScoreDraftBtn', 'scoreDraftStatus', 'copyCurSongTsvBtn']){
     assert.match(html, new RegExp('id="' + id + '"'), 'draft UI includes #' + id);
   }
@@ -1189,6 +1189,7 @@ async function main(){
     assert.match(html, /id="engineSelect"/, 'index.html includes #engineSelect dropdown');
     assert.doesNotMatch(html, /id="engineBtn"/, 'legacy #engineBtn button is replaced');
     assert.equal(context.GuitarSampler.getStatus('piano'), 'idle', 'booting does not eagerly load piano samples');
+    assert.equal(context.GuitarSampler.getStatus('guitar'), 'idle', 'booting does not eagerly load guitar samples');
     const engineSelect = elements.get('engineSelect');
     assert.equal(engineSelect.value, 'ks', 'default synthEngine select value is ks');
     const prevGuide = context.appState.guideSound;
@@ -1201,6 +1202,13 @@ async function main(){
       await elements.get('toneOpenBtn').click();
       assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for non-KS engine');
       assert.equal(elements.get('toneFxNote').hidden, true, '#toneFxNote hides for non-KS engine');
+
+      engineSelect.value = 'sampled-guitar';
+      await engineSelect.dispatch('change');
+      assert.equal(context.appState.synthEngine, 'sampled-guitar', 'engineSelect selects the guitar sample engine');
+      assert.equal(JSON.parse(localValues.get('gs.state')).synthEngine, 'sampled-guitar', 'sampled-guitar persists to gs.state');
+      await elements.get('toneOpenBtn').click();
+      assert.equal(elements.get('toneEngineNote').hidden, false, '#toneEngineNote shows for sampled-guitar');
 
       engineSelect.value = 'classic';
       await engineSelect.dispatch('change');

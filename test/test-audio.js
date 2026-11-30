@@ -9,11 +9,13 @@ const parser = require('../src/parser.js');
 const guideSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'guide.js'), 'utf8');
 const samplerSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'sampler.js'), 'utf8');
 const audioSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'audio.js'), 'utf8');
-// 마스터 리미터는 app-state.js 의 공통 함수다. 화면에서처럼 audio.js 앞에 그 함수만 같이 싣는다.
+// 마스터 리미터와 음원 표는 app-state.js 의 공통 정의다. 화면에서처럼 audio.js 앞에 그 부분만 같이 싣는다.
 const appStateSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'app-state.js'), 'utf8');
 const limiterMatch = appStateSource.match(/\n  function createMasterLimiter\(ctx\)\{[\s\S]*?\n  \}\n/);
 assert.ok(limiterMatch, 'app-state.js defines createMasterLimiter');
-const limiterSource = limiterMatch[0];
+const engineMatch = appStateSource.match(/\n  var SYNTH_ENGINES = [\s\S]*?\n  function sampledFallbackEngine\(engine\)\{[^\n]*\}\n/);
+assert.ok(engineMatch, 'app-state.js defines SYNTH_ENGINES through sampledFallbackEngine');
+const limiterSource = limiterMatch[0] + engineMatch[0];
 
 function makeContext(capo, acousticFx){
   const oscillators = [];
@@ -893,6 +895,63 @@ test('sampled-piano selects nearest sample with playbackRate, falls back when un
   hooks.warmKsCache({ type: 'structured', capo: 0, measures: [{ chord: '', beats: [{ kind: 'note', midi: 60 }] }] });
   assert.equal(ksCalls, 0, 'warmKsCache skips KS synthesis in sampled-piano');
   assert.equal(warmPreloadCalls, 1, 'warmKsCache triggers sampler preload in sampled-piano');
+});
+
+test('sampled-guitar covers the guitar range, falls back to KS while unloaded, and warms KS only until samples are ready', function(){
+  const { context, oscillators } = makeContext(0, true);
+  const hooks = context.__audioHooks;
+  const sampler = hooks.GuitarSampler;
+  const parser = require('../src/parser.js');
+  const notation = require('../src/notation.js');
+
+  // 샘플 목록: 개방현 최저음부터 1번 줄 MAX_FRET 프렛에 카포 최대까지 모든 음이 1반음 안쪽 샘플을 갖고, 파일 이름은 그 음의 플랫 표기다
+  const samples = sampler.INSTRUMENTS.guitar.samples;
+  const openMidis = parser.STRINGS.map(string => string.midi);
+  const low = Math.min.apply(null, openMidis);
+  const high = Math.max.apply(null, openMidis) + notation.MAX_FRET + parser.getSongCapo({ capo: Number.MAX_SAFE_INTEGER });
+  for (let midi = low; midi <= high; midi++){
+    const nearest = Math.min.apply(null, samples.map(entry => Math.abs(entry[0] - midi)));
+    assert.ok(nearest <= 1, 'guitar sample within one semitone of MIDI ' + midi);
+  }
+  samples.forEach(entry => assert.equal(entry[1], parser.noteNameForMidi(entry[0], true), 'guitar sample file name matches MIDI ' + entry[0]));
+
+  // 미로드: KS 보이스로 대신 내고 idle 이면 받기 시작한다. 울림통·공명현은 꺼져 있다
+  let preloadCalls = 0;
+  const origPreload = sampler.preload;
+  sampler.preload = function(){ preloadCalls++; return Promise.resolve(false); };
+  let ksCalls = 0;
+  hooks.replaceGetKsBuffer(function(){ ksCalls++; return { duration: 1 }; });
+  context.appState.synthEngine = 'sampled-guitar';
+  hooks.ensureAudioCtx();
+  hooks.getBodyModes().forEach(function(m){
+    assert.equal(m.gain.gain.value, 0, 'body modes stay disabled for sampled-guitar');
+  });
+  const oscBefore = oscillators.length;
+  context.playGuitarNote(64, 0.5, 1.0, 1.0, null, 1, { naturalDecay: true });
+  assert.equal(preloadCalls, 1, 'playing sampled-guitar while idle triggers preload');
+  assert.equal(ksCalls, 1, 'unloaded sampled-guitar falls back to the KS voice');
+  assert.equal(oscillators.length, oscBefore, 'sampled-guitar fallback creates no classic or sympathetic oscillators');
+
+  // 샘플이 준비되면 KS 를 만들지 않고 샘플 보이스를 쓴다
+  sampler.setInstrumentBuffers('guitar', [{ midi: 64, buffer: { duration: 3 } }]);
+  context.playGuitarNote(65, 0.5, 2.0, 1.0, null, 1, { naturalDecay: true });
+  assert.equal(ksCalls, 1, 'ready sampled-guitar does not build a KS voice');
+  assert.equal(context.trackedGuideVoices.at(-1).srcs.length, 1, 'ready sampled-guitar plays one buffer source');
+
+  // warmKsCache: 샘플이 준비 전이면 받기를 시작하고 대신 낼 KS 를 미리 렌더링하며, 준비되면 KS 를 만들지 않는다
+  const song = { type: 'structured', capo: 0, measures: [{ chord: '', beats: [{ kind: 'note', midi: 60 }] }] };
+  sampler.setInstrumentStatus('guitar', 'idle');
+  sampler.setInstrumentBuffers('guitar', []);
+  ksCalls = 0;
+  preloadCalls = 0;
+  hooks.warmKsCache(song);
+  assert.equal(preloadCalls, 1, 'warmKsCache starts loading guitar samples');
+  assert.ok(ksCalls > 0, 'warmKsCache warms the KS fallback while guitar samples are not ready');
+  sampler.setInstrumentBuffers('guitar', [{ midi: 64, buffer: { duration: 3 } }]);
+  ksCalls = 0;
+  hooks.warmKsCache(song);
+  assert.equal(ksCalls, 0, 'warmKsCache skips KS once guitar samples are ready');
+  sampler.preload = origPreload;
 });
 
 process.stdout.write('1..' + checks + '\n');

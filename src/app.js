@@ -2077,15 +2077,16 @@
       } else {
         engineSelect.removeAttribute('data-sample-status');
       }
-      if (appState.synthEngine === 'sampled-piano'){
+      var sampledInfo = SAMPLED_ENGINES[appState.synthEngine];
+      if (sampledInfo){
         if (sampleStatus === 'loading'){
-          engineSelect.title = '피아노 샘플 음원을 불러오는 중입니다';
+          engineSelect.title = sampledInfo.label + ' 음원을 불러오는 중입니다';
         } else if (sampleStatus === 'error'){
-          engineSelect.title = '피아노 샘플을 불러오지 못해 피아노 합성음으로 재생합니다';
+          engineSelect.title = sampledInfo.label + '을 불러오지 못해 ' + sampledInfo.fallbackLabel + '으로 재생합니다';
         } else if (sampleStatus === 'ready'){
-          engineSelect.title = '피아노 샘플 음원을 사용 중입니다';
+          engineSelect.title = sampledInfo.label + ' 음원을 사용 중입니다';
         } else {
-          engineSelect.title = '피아노 샘플 음원 (처음 재생 시 불러옵니다)';
+          engineSelect.title = sampledInfo.label + ' 음원 (처음 재생 시 불러옵니다)';
         }
       } else if (appState.synthEngine === 'classic'){
         engineSelect.title = '피아노 합성 음원(가이드 톤)을 사용 중입니다';
@@ -2280,14 +2281,15 @@
             playEnginePreview();
             return;
           }
-          $('#phaseTxt').textContent = '피아노 샘플을 불러오는 중입니다…';
+          var sampledInfo = SAMPLED_ENGINES[nextEngine];
+          $('#phaseTxt').textContent = sampledInfo.label + '을 불러오는 중입니다…';
           GuitarSampler.preload(sampledInst, actx).then(function(ok){
             syncConsoleUI();
             if (appState.synthEngine !== nextEngine) return;
             if (!isPlaying && appState.guideSound){
               $('#phaseTxt').textContent = ok
-                ? '피아노 샘플 준비 완료'
-                : '피아노 샘플을 불러오지 못해 피아노 합성음으로 재생합니다.';
+                ? sampledInfo.label + ' 준비 완료'
+                : sampledInfo.label + '을 불러오지 못해 ' + sampledInfo.fallbackLabel + '으로 재생합니다.';
               playEnginePreview();
             }
           });

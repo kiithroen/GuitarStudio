@@ -10,8 +10,14 @@
   }
   var CLICK_MODES = ['all', 'countin', 'off']; // 메트로놈 클릭: 'all' 카운트인+재생 내내 / 'countin' 카운트인만(시작할 때와 구간 반복으로 돌아갈 때, 규칙은 app.js 의 countInBeatPositions) / 'off' 카운트인 없이 바로 시작
   var TEMPO_RAMP_STEPS = [0, 3, 5, 10]; // 템포 올림 폭: 0(끔), +3, +5, +10 BPM (매 1바퀴 완주마다 상승)
-  var SYNTH_ENGINES = ['ks', 'classic', 'sampled-piano']; // 가이드 음원: 'ks' 기타 물리 모델 / 'classic' 피아노 합성음 / 'sampled-piano' 피아노 샘플
-  function sampledInstrumentForEngine(engine){ return engine === 'sampled-piano' ? 'piano' : null; }
+  var SYNTH_ENGINES = ['ks', 'classic', 'sampled-guitar', 'sampled-piano']; // 가이드 음원: 'ks' 기타 물리 모델 / 'classic' 피아노 합성음 / 'sampled-guitar' 나일론 기타 샘플 / 'sampled-piano' 피아노 샘플
+  // 샘플 음원: instrument 는 GuitarSampler.INSTRUMENTS 의 키, fallbackEngine 은 샘플을 아직 못 쓸 때 대신 내는 합성 음원이다.
+  var SAMPLED_ENGINES = {
+    'sampled-guitar': { instrument: 'guitar', label: '기타 샘플', fallbackEngine: 'ks', fallbackLabel: '기타 합성음' },
+    'sampled-piano': { instrument: 'piano', label: '피아노 샘플', fallbackEngine: 'classic', fallbackLabel: '피아노 합성음' }
+  };
+  function sampledInstrumentForEngine(engine){ return SAMPLED_ENGINES[engine] ? SAMPLED_ENGINES[engine].instrument : null; }
+  function sampledFallbackEngine(engine){ return SAMPLED_ENGINES[engine] ? SAMPLED_ENGINES[engine].fallbackEngine : null; }
   var BPM_MIN = 30, BPM_MAX = 240, DEFAULT_BPM = 64;
   function clampBpm(v, fallback){
     return Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(Number(v) || fallback || DEFAULT_BPM)));

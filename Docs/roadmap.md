@@ -1,25 +1,9 @@
 # 로드맵
 
-## 샘플링 음원 단계적 도입
+## 샘플링 음원 청취 비교와 결정
 
-피아노 샘플 음원(`sampled-piano`, `src/sampler.js`의 자체 샘플러)은 `main`에 들어가 있다. 악보 입력 화면은 음원 선택 드롭박스 없이 연습 화면의 `appState.synthEngine`을 같이 쓴다. 같은 구조 위에서 나일론 기타 샘플을 비교 검증한다.
+가이드 음원은 `기타 (합성)`(`ks`), `기타 (샘플)`(`sampled-guitar`), `피아노 (합성)`(`classic`), `피아노 (샘플)`(`sampled-piano`) 넷이다. 샘플 음원은 `src/sampler.js`가 처음 쓸 때 받아 오고, 출처·라이선스와 재생 규칙은 [리듬·오디오](beginner-rhythm.md)의 오디오 출력 절에 있다. 음량(`SAMPLED_VOICE_GAIN`)은 오프라인 렌더링 RMS로 대신 내는 합성 음원에 맞췄고, 실제 기기에서 들어 본 비교는 아직 하지 않았다.
 
-### 1단계 마무리: 피아노 샘플
-
-1. **청취 비교**: 실제 브라우저에서 `sampled-piano`와 `ks`·`classic`의 음량과 품질을 비교하고, 피아노 합성음(`classic`)을 병행할지 교체할지 정한다.
-2. **출처 기록**: `SplendidGrandPiano` 샘플(`smpldsnds.github.io/sfzinstruments-splendid-grand-piano`)의 라이선스를 확인해 [리듬·오디오](beginner-rhythm.md)에 출처와 함께 적는다.
-
-### 2단계: 나일론 기타 샘플 비교
-
-1. **상태·UI 확장 (`src/app-state.js`, `index.html`, `src/app.js`)**
-   - `SYNTH_ENGINES`에 `sampled-guitar`를 추가하고 `#engineSelect`에 `기타 (샘플)` 옵션을 추가한다.
-
-2. **기타 로더 추가 (`src/sampler.js`)**
-   - `MusyngKite` 나일론 기타 Soundfont(`gleitz.github.io/midi-js-soundfonts`)를 지연 로딩한다.
-   - 기타 음역과 카포 범위를 덮는 대표 노트 디코딩 및 피치 시프트와, 미로드 또는 실패 시 `ks` 합성음 폴백을 추가한다.
-
-3. **오디오 정합 (`src/audio.js`)**
-   - `sampled-guitar` 체감 음량 정합을 맞추고, 합성 울림통 공명(`BODY_MODES`)과 공명현(`addSympatheticResonance`) 비활성화(이중 공명 방지)를 확인한다.
-
-4. **문서·검증·결정**
-   - 관련 문서와 테스트를 갱신한 뒤 실제 연습곡(아르페지오·하모닉스·슬라이드 포함) 청취 비교를 거쳐 `ks` 유지·병행·교체 여부를 최종 결정한다.
+1. **기타 샘플 청취 비교**: 실제 연습곡(아르페지오·하모닉스·슬라이드·빠른 반복음 포함)을 `ks`와 `sampled-guitar`로 번갈아 들어 음질·음량·여운을 비교한다. 하모닉스와 아포얀도는 샘플에 따로 없어서 음량만 바뀌는 점, 같은 줄 끊기·슬라이드가 자연스러운지 본다.
+2. **피아노 샘플 청취 비교**: `classic`과 `sampled-piano`를 같은 곡으로 비교한다.
+3. **결정**: 기타는 `ks` 유지·샘플 병행·샘플 교체, 피아노는 `classic` 병행·교체 가운데 고른다. 교체하면 기본값(`appState.synthEngine`), 드롭박스 항목, 대신 낼 합성 음원(`SAMPLED_ENGINES`의 `fallbackEngine`), 관련 테스트를 같이 고친다.

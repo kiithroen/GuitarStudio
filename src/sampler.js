@@ -1,16 +1,32 @@
 (function(global){
   'use strict';
+  // 샘플 음원(GuitarSampler): 악기마다 대표 음 샘플을 처음 쓸 때 받아 CacheStorage 에 두고, 가장 가까운 샘플을 재생 속도로 옮겨 쓴다.
+  // 재생·폴백 규칙은 Docs/beginner-rhythm.md 의 오디오 출력 절.
 
   var CACHE_NAME = 'gs-samples-v1';
   var LOAD_TIMEOUT_MS = 15000;
 
+  // 피아노: Akai 가 퍼블릭 도메인으로 공개한 Splendid Grand Piano(SFZ 매핑 kinwie)의 smpldsnds 배포본.
   var PIANO_MF_SAMPLES = [
     [40, 'MF E1'], [45, 'MF A1'], [48, 'MF C2'], [52, 'MF E2'], [55, 'MF G2'],
     [60, 'MF C3'], [64, 'MF E3'], [67, 'MF G3'], [72, 'MF C4'], [76, 'MF E4'],
     [79, 'MF G4'], [83, 'Mf B4'], [86, 'Mf D5'], [89, 'Mf F5'], [93, 'Mf A5']
   ];
 
+  // 나일론 기타: MusyngKite(CC BY-SA 3.0)를 음마다 mp3 로 풀어 둔 gleitz/midi-js-soundfonts. 이름은 플랫 표기(Db4)다.
+  // 3반음 간격이라 가장 가까운 샘플까지 1반음 안쪽만 옮긴다. 기타 음역(카포 포함)을 덮는지는 test-audio 가 확인한다.
+  var GUITAR_NYLON_SAMPLES = [
+    [40, 'E2'], [43, 'G2'], [46, 'Bb2'], [49, 'Db3'], [52, 'E3'], [55, 'G3'], [58, 'Bb3'],
+    [61, 'Db4'], [64, 'E4'], [67, 'G4'], [70, 'Bb4'], [73, 'Db5'], [76, 'E5'], [79, 'G5'],
+    [82, 'Bb5'], [85, 'Db6'], [88, 'E6'], [91, 'G6'], [94, 'Bb6']
+  ];
+
   var INSTRUMENTS = {
+    guitar: {
+      baseUrl: 'https://gleitz.github.io/midi-js-soundfonts/MusyngKite/acoustic_guitar_nylon-mp3',
+      formats: ['mp3'],
+      samples: GUITAR_NYLON_SAMPLES
+    },
     piano: {
       baseUrl: 'https://smpldsnds.github.io/sfzinstruments-splendid-grand-piano/samples',
       formats: ['ogg', 'm4a'],

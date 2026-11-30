@@ -518,18 +518,19 @@
   }
 
   function resolveSampledInstrument(engine){
-    if (typeof sampledInstrumentForEngine === 'function') return sampledInstrumentForEngine(engine);
-    return engine === 'sampled-piano' ? 'piano' : null;
+    return sampledInstrumentForEngine(engine);
   }
 
-  // 연습 시작 전에 곡에 나오는 음을 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰
+  // 연습 시작 전에 곡에 나오는 음을 미리 렌더링해 두어, 재생 도중 새 음을 처음 만들 때 생기는 메인 스레드 지연을 없앰.
+  // 샘플 음원은 샘플을 받기 시작하고, 아직 쓸 수 없으면 대신 낼 합성 음원(KS일 때)을 미리 렌더링한다.
   function warmKsCache(song){
     var sampledInst = resolveSampledInstrument(appState.synthEngine);
     if (sampledInst){
-      if (typeof GuitarSampler !== 'undefined' && actx) GuitarSampler.preload(sampledInst, actx);
-      return;
-    }
-    if (appState.synthEngine !== 'ks' || !song) return;
+      if (typeof GuitarSampler === 'undefined') return;
+      if (actx) GuitarSampler.preload(sampledInst, actx);
+      if (GuitarSampler.isReady(sampledInst) || sampledFallbackEngine(appState.synthEngine) !== 'ks') return;
+    } else if (appState.synthEngine !== 'ks') return;
+    if (!song) return;
     var capo = getSongCapo(song);
     var notes = {};
     function add(midi, art, str){
@@ -782,7 +783,8 @@
     return { out: noteOut, srcs: [o1, o2, o3], stopAt: stopAt, toneDuration:toneDuration };
   }
 
-  var SAMPLED_PIANO_GAIN = 0.52;
+  // 샘플 음원 악기별 음량(배율): 같은 곡에서 대신 쓰는 합성 음원과 체감 크기가 비슷하도록 잰 값.
+  var SAMPLED_VOICE_GAIN = { piano: 0.52, guitar: 6.0 };
 
   function buildSampledVoice(instrument, midi, t, dur, scale, isBass, artOrApo, isFx, exactDuration, hardStopAt, naturalDecay, strNo, glide){
     if (typeof GuitarSampler === 'undefined') return null;
@@ -802,7 +804,7 @@
 
     var g = actx.createGain();
     var harmScale = art === 'harmonic' ? 0.72 : 1.0;
-    var peakGain = SAMPLED_PIANO_GAIN * harmScale * scale;
+    var peakGain = (SAMPLED_VOICE_GAIN[instrument] || 1) * harmScale * scale;
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(peakGain, t + 0.003);
 
@@ -857,7 +859,9 @@
         if (typeof GuitarSampler !== 'undefined' && GuitarSampler.getStatus(sampledInst) === 'idle'){
           GuitarSampler.preload(sampledInst, actx);
         }
-        voice = buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
+        voice = sampledFallbackEngine(appState.synthEngine) === 'ks'
+          ? buildKsVoice(midi, t, dur, scale, isBass, artKey, isFx, sNo, exactDuration, hardStopAt, naturalDecay, glide)
+          : buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
       }
     } else if (appState.synthEngine === 'classic'){
       voice = buildClassicVoice(midi, t, dur, scale, isBass, artKey, isFx, exactDuration, hardStopAt, naturalDecay, sNo, glide);
