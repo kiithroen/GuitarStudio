@@ -310,10 +310,88 @@ async function testConcertHallOfflineRender(client){
   process.stdout.write('Browser checkpoint: OfflineAudioContext legacy exact API matrix, KS/classic hard cutoff, 12 duration/FX cases, isolated hall tail, 12 six-string chords, four actual scheduleBeatGuide Lv.6 first-measure renders, short-subdivision E2 natural-tail comparison, and m9 F#4/D#4 direct-sound sustain windows passed (wet tail ratio ' + render.tailRatio.toFixed(4) + ', max chord peak ' + Math.max.apply(null,render.chords.map(function(chord){return chord.peak;})).toFixed(4) + ')\n');
 }
 
+// 슬라이드는 다시 치지 않는다: 실제 악보를 scheduleBeatGuide로 오프라인 렌더링해, 슬라이드 순간 음량이 튀지 않고
+// (같은 자리를 그냥 다시 친 대조 악보는 튄다) 미끄럼이 끝나면 도착 음 높이로 울리는지 잰다. 음 높이는 파서가 읽은 값에서 셈한다.
+async function testSlideGlidesRingingNote(client){
+  const render = await client.evaluate(`(async function(){
+    var saved = { actx:window.actx, outGain:window.outGain, clickBus:window.clickBus, guitarBus:window.guitarBus,
+      dryGainNode:window.dryGainNode, wetGainNode:window.wetGainNode, reverbNode:window.reverbNode,
+      bodyModes:window.bodyModes, trackedGuideVoices:window.trackedGuideVoices, stringVoices:window.stringVoices,
+      acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine };
+    var rate = 48000, win = 2048, startTime = 0.1, bpm = 60;
+    function pitchAt(x, t){
+      var start = Math.floor(t * rate - win / 2), best = 0, bestLag = 0;
+      for (var lag = Math.floor(rate / 700); lag < Math.floor(rate / 70); lag++){
+        var s = 0, e1 = 0, e2 = 0;
+        for (var j = 0; j < win - lag; j++){ s += x[start + j] * x[start + j + lag]; e1 += x[start + j] * x[start + j]; e2 += x[start + j + lag] * x[start + j + lag]; }
+        var r = s / Math.sqrt(e1 * e2 + 1e-12);
+        if (r > best){ best = r; bestLag = lag; }
+      }
+      return 69 + 12 * Math.log2(rate / bestLag / 440);
+    }
+    function rmsDb(x, t){
+      var start = Math.floor(t * rate - win / 2), sum = 0;
+      for (var i = 0; i < win; i++) sum += x[start + i] * x[start + i];
+      return 20 * Math.log10(Math.sqrt(sum / win) + 1e-12);
+    }
+    async function renderScore(engine, raw){
+      var parsed = parseScore(raw, 4);
+      if (parsed.errors.length) throw new Error('slide fixture parse failed: ' + JSON.stringify(parsed.errors));
+      var ctx = new OfflineAudioContext(1, rate * 2.2, rate), created = 0;
+      ctx.resume = function(){ return Promise.resolve(); };
+      var createSource = ctx.createBufferSource.bind(ctx), createOscillator = ctx.createOscillator.bind(ctx);
+      window.actx = ctx; window.outGain = null; window.clickBus = null; window.guitarBus = null;
+      window.dryGainNode = null; window.wetGainNode = null; window.reverbNode = null; window.bodyModes = [];
+      window.trackedGuideVoices = []; window.stringVoices = {};
+      appState.acousticFx = false; appState.bodyAmount = 0; appState.sympAmount = 0; appState.synthEngine = engine; ensureAudioCtx();
+      dryGainNode.gain.value = 0.88; wetGainNode.gain.value = 0;
+      ctx.createBufferSource = function(){ created++; return createSource(); };
+      ctx.createOscillator = function(){ created++; return createOscillator(); };
+      var slot = 60 / bpm, beats = parsed.measures[0].beats, perVoice = 0;
+      beats.forEach(function(beat, index){
+        scheduleBeatGuide(beat, { startTime:startTime + index * slot, slotDuration:slot, measures:parsed.measures, maxDurationSlots:beats.length - index });
+        if (index === 0) perVoice = created;
+      });
+      var x = (await ctx.startRendering()).getChannelData(0), at = startTime + slot, settle = at + SLIDE_GLIDE_SEC + win / rate;
+      return { engine:engine, raw:raw, fromMidi:beats[0].midi, toMidi:beats[1].midi, perVoice:perVoice, created:created,
+        jumpDb:rmsDb(x, at + win / rate) - rmsDb(x, at - win / rate), pitchBefore:pitchAt(x, at - win / rate), pitchAfter:pitchAt(x, settle) };
+    }
+    var results = [];
+    try {
+      for (var engine of ['ks', 'classic']){
+        results.push(await renderScore(engine, 'E3@4 gG3@4 - -'));
+        results.push(await renderScore(engine, 'G3@4 gE3@4 - -'));
+        results.push(await renderScore(engine, 'E3@4 G3@4 - -'));
+      }
+    } finally {
+      Object.keys(saved).forEach(function(key){
+        if (['acousticFx', 'bodyAmount', 'sympAmount', 'synthEngine'].indexOf(key) >= 0) appState[key] = saved[key]; else window[key] = saved[key];
+      });
+    }
+    return results;
+  })()`);
+  const slides = render.filter(item => /\sg/.test(item.raw));
+  const plucks = render.filter(item => !/\sg/.test(item.raw));
+  assert.equal(slides.length, 4, 'KS and classic each render a slide up and a slide down');
+  slides.forEach(item => {
+    const label = item.engine + ' ' + item.raw + ': ' + JSON.stringify(item);
+    assert.equal(item.created, item.perVoice, 'the slide creates no new source or oscillator (' + label + ')');
+    assert.ok(item.jumpDb < 1 && item.jumpDb > -3, 'the level neither jumps up nor drops out at the slide, it keeps decaying (' + label + ')');
+    assert.ok(Math.abs(item.pitchBefore - item.fromMidi) < 0.15, 'the start note sounds before the slide (' + label + ')');
+    assert.ok(Math.abs(item.pitchAfter - item.toMidi) < 0.15, 'the ringing note reaches the slide target (' + label + ')');
+  });
+  assert.ok(plucks.length === 2 && plucks.every(item => item.created > item.perVoice && item.jumpDb > 3),
+    'the control score that plucks the same notes again does jump, so the level check can tell a pluck from a slide: ' + JSON.stringify(plucks));
+  process.stdout.write('Browser checkpoint: slides glide the ringing KS/classic voice without a new pluck (level change ' +
+    Math.min.apply(null, slides.map(item => item.jumpDb)).toFixed(2) + '~' + Math.max.apply(null, slides.map(item => item.jumpDb)).toFixed(2) + ' dB, plucked control ' +
+    Math.min.apply(null, plucks.map(item => item.jumpDb)).toFixed(1) + ' dB)\n');
+}
+
 async function main() {
   await runBrowserSuite(async ({ cdp }) => {
     await cdp.evaluate('(async function(){ ensureAudioCtx(); if (window.actx && window.actx.state === "suspended") await window.actx.resume(); })()');
     await testConcertHallOfflineRender(cdp);
+    await testSlideGlidesRingingNote(cdp);
     process.stdout.write('Result: browser audio offline-render suite passed (0 console errors)\n');
   });
 }

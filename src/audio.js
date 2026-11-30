@@ -619,7 +619,8 @@
     src.connect(g);
     src.start(t);
     src.stop(stopAt);
-    return { out: g, srcs: [src], stopAt: stopAt };
+    // KS 버퍼는 감쇠가 버퍼 안에 들어 있어, 슬라이드로 재생 속도가 바뀌면 남은 버퍼 길이로 멈춤 시각을 다시 잡는다(bufferDuration).
+    return { out: g, srcs: [src], stopAt: stopAt, pitchParams: [{ param: src.playbackRate, base: 1 }], bufferDuration: src.buffer.duration };
   }
 
   var classicWaveCache = new Map();
@@ -780,7 +781,8 @@
     }
     o1.start(t); o2.start(t); o3.start(t);
     o1.stop(stopAt); o2.stop(stopAt); o3.stop(stopAt);
-    return { out: noteOut, srcs: [o1, o2, o3], stopAt: stopAt, toneDuration:toneDuration };
+    return { out: noteOut, srcs: [o1, o2, o3], stopAt: stopAt, toneDuration:toneDuration,
+      pitchParams: [{ param: o1.frequency, base: freq }, { param: o2.frequency, base: freq * 2 }, { param: o3.frequency, base: freq * 3 }] };
   }
 
   // 샘플 음원 악기별 음량(배율): 같은 곡에서 대신 쓰는 합성 음원과 체감 크기가 비슷하도록 잰 값.
@@ -828,7 +830,48 @@
     src.connect(g);
     src.start(t);
     src.stop(stopAt);
-    return { out: g, srcs: [src], stopAt: stopAt };
+    return { out: g, srcs: [src], stopAt: stopAt, pitchParams: [{ param: src.playbackRate, base: baseRate }] };
+  }
+
+  // 재생 속도 비율이 sec초 동안 fromRatio에서 toRatio로 지수 램프할 때 그동안 지나가는 버퍼 길이(초)
+  function glideAdvance(fromRatio, toRatio, sec){
+    return Math.abs(toRatio - fromRatio) < 1e-9 ? sec * fromRatio : sec * (toRatio - fromRatio) / Math.log(toRatio / fromRatio);
+  }
+
+  // 슬라이드 이어 가기: strNo 줄에서 출발 음(glide.fromMidi) 높이로 울리고 있는 자연 감쇠 보이스를 찾아,
+  // 새 보이스를 만들지 않고 그 보이스의 음높이를 t부터 glide.sec 동안 midi로 미끄러뜨린다.
+  // 이었으면 true, 이을 보이스가 없으면(재생을 슬라이드 음에서 시작한 경우 등) false를 돌려 새 보이스가 출발 음 높이에서 미끄러지게 한다.
+  function glideRingingVoice(strNo, midi, t, glide, hardStopAt){
+    var voice = null;
+    (stringVoices[strNo] || []).forEach(function(v){
+      if (v.symp || !v.natural || !v.pitchParams || v.pitchMidi !== glide.fromMidi) return;
+      if (v.start >= t || v.end <= t + glide.sec) return;
+      if (!voice || v.start > voice.start) voice = v;
+    });
+    if (!voice) return false;
+    var fromRatio = Math.pow(2, (voice.pitchMidi - voice.midi) / 12);
+    var toRatio = Math.pow(2, (midi - voice.midi) / 12);
+    voice.pitchParams.forEach(function(p){
+      p.param.cancelScheduledValues(t);
+      p.param.setValueAtTime(p.base * fromRatio, t);
+      p.param.exponentialRampToValueAtTime(p.base * toRatio, t + glide.sec);
+    });
+    voice.pitchMidi = midi;
+    if (voice.bufferDuration > 0){
+      voice.pos += Math.max(0, t - voice.posAt) * voice.ratio + glideAdvance(fromRatio, toRatio, glide.sec);
+      voice.posAt = t + glide.sec;
+      voice.ratio = toRatio;
+      var naturalEnd = voice.posAt + Math.max(0, voice.bufferDuration - voice.pos) / toRatio;
+      var bound = Number.isFinite(hardStopAt) ? hardStopAt : voice.hardStopAt;
+      var stopAt = boundExactVoiceStop(naturalEnd, bound);
+      if (Number.isFinite(bound) && bound < naturalEnd){
+        voice.damp.gain.setValueAtTime(1, bound);
+        voice.damp.gain.linearRampToValueAtTime(0, bound + 0.01);
+      }
+      voice.srcs.forEach(function(src){ try { src.stop(stopAt); } catch (e){} });
+      voice.end = stopAt;
+    }
+    return true;
   }
 
   // 클래식 기타 나일론 현 + 저음 권선현(Wound Bass) + 아포얀도(Apoyando) 음색 재생(표시 없는 음은 티란도)
@@ -851,6 +894,8 @@
     var hardStopAt = (exactDuration || naturalDecay) && options ? Number(options.hardStopAt) : NaN;
     var glide = options && options.glide && Number.isFinite(options.glide.fromMidi) && options.glide.sec > 0
       ? { fromMidi:options.glide.fromMidi, sec:options.glide.sec } : null;
+    // 슬라이드는 다시 치지 않는다: 같은 줄에서 출발 음이 울리고 있으면 그 소리가 그대로 미끄러진다.
+    if (glide && naturalDecay && sNo && glideRingingVoice(sNo, midi, t, glide, hardStopAt)) return;
     var sampledInst = resolveSampledInstrument(appState.synthEngine);
     var voice = null;
     if (sampledInst){
@@ -879,7 +924,9 @@
     voice.out.connect(damp);
     damp.connect(guitarBus || actx.destination);
 
-    var voiceRecord = { start:t, end:voice.stopAt, damp:damp, srcs:voice.srcs, harmonic:artKey === 'harmonic' };
+    var voiceRecord = { start:t, end:voice.stopAt, damp:damp, srcs:voice.srcs, harmonic:artKey === 'harmonic',
+      natural:naturalDecay, hardStopAt:hardStopAt, midi:midi, pitchMidi:midi, pitchParams:voice.pitchParams || null, bufferDuration:voice.bufferDuration,
+      pos:glide ? glideAdvance(Math.pow(2, (glide.fromMidi - midi) / 12), 1, glide.sec) : 0, posAt:glide ? t + glide.sec : t, ratio:1 };
     if (sNo){
       dampSameStringVoices(sNo, t);
       (stringVoices[sNo] = stringVoices[sNo] || []).push(voiceRecord);

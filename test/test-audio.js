@@ -624,6 +624,87 @@ test('a glide option makes the classic oscillators slide from the start pitch to
   });
 });
 
+test('a slide keeps the ringing voice on its string and glides its pitch instead of plucking again; otherwise a fresh voice glides', function(){
+  const { context, oscillators } = makeContext(0, false);
+  context.appState.sympAmount = 0;
+  const bufferDuration = 4;
+  context.__audioHooks.replaceGetKsBuffer(() => ({ duration:bufferDuration }));
+  let sources = 0;
+  const createSource = context.actx.createBufferSource;
+  context.actx.createBufferSource = function(){ sources++; return createSource.call(this); };
+  const ratio = semis => Math.pow(2, semis / 12);
+  const advance = (from, to, sec) => Math.abs(to - from) < 1e-9 ? sec * from : sec * (to - from) / Math.log(to / from);
+  const hardStopAt = 20;
+  const sec = 0.08;
+
+  context.playGuitarNote(52, 1, 1, 1, null, 4, { naturalDecay:true, hardStopAt });
+  const first = context.trackedGuideVoices.at(-1);
+  const rate = first.srcs[0].playbackRate;
+  const before = { sources, tracked:context.trackedGuideVoices.length, dampEvents:first.damp.gain.events.length };
+  context.playGuitarNote(55, 1, 2, 0.6, 'slide', 4, { naturalDecay:true, hardStopAt, glide:{ fromMidi:52, sec } });
+  assert.equal(sources, before.sources, 'a slide from the ringing note creates no new source');
+  assert.equal(context.trackedGuideVoices.length, before.tracked, 'a slide adds no new guide voice');
+  assert.equal(first.damp.gain.events.length, before.dampEvents, 'the ringing note is not damped by its own slide');
+  assert.equal(rate.cancelAt, 2, 'automation from the slide time on is replaced');
+  assert.deepEqual(rate.events.slice(-2), [['set', 1, 2], ['exponential', ratio(3), 2 + sec]], 'the ringing source glides from its pitch to the slide target');
+  assert.equal(first.pitchMidi, 55, 'the voice now sounds the slide target');
+  const upPos = (2 - 1) + advance(1, ratio(3), sec);
+  assert.ok(Math.abs(first.end - (2 + sec + (bufferDuration - upPos) / ratio(3))) < 1e-9 && first.srcs[0].stopAt === first.end,
+    'a slide up ends the KS buffer earlier, by the buffer left at the faster rate');
+
+  context.playGuitarNote(53, 1, 3, 0.6, 'slide', 4, { naturalDecay:true, hardStopAt, glide:{ fromMidi:55, sec } });
+  assert.equal(sources, before.sources, 'a chained slide keeps the same source');
+  assert.deepEqual(rate.events.slice(-2), [['set', ratio(3), 3], ['exponential', ratio(1), 3 + sec]], 'a chained slide starts from the pitch the last slide reached');
+  const downPos = upPos + (3 - (2 + sec)) * ratio(3) + advance(ratio(3), ratio(1), sec);
+  assert.ok(Math.abs(first.end - (3 + sec + (bufferDuration - downPos) / ratio(1))) < 1e-9, 'the buffer end follows every rate change');
+
+  context.playGuitarNote(50, 1, 3.5, 0.6, 'slide', 4, { naturalDecay:true, hardStopAt:3.8, glide:{ fromMidi:53, sec } });
+  assert.ok(Math.abs(first.end - 3.815) < 1e-9 && first.srcs[0].stopAt === first.end, 'a slide down still stops at the loop boundary');
+  assert.deepEqual(first.damp.gain.events.slice(-2), [['set', 1, 3.8], ['linear', 0, 3.8 + 0.01]], 'and fades out there instead of cutting');
+
+  context.playGuitarNote(62, 1, 3.6, 0.6, 'slide', 4, { naturalDecay:true, hardStopAt, glide:{ fromMidi:60, sec } });
+  assert.equal(sources, before.sources + 1, 'a slide whose start pitch is not ringing on that string plucks a fresh voice');
+  const fresh = context.trackedGuideVoices.at(-1);
+  assert.deepEqual(fresh.srcs[0].playbackRate.events.slice(0, 2), [['set', ratio(-2), 3.6], ['exponential', 1, 3.6 + sec]], 'the fresh voice glides from the start pitch');
+  assert.equal(first.damp.gain.events.at(-1)[0], 'target', 'and damps the note that was ringing on that string');
+
+  context.playGuitarNote(55, 1, 5, 1, null, 3);
+  context.playGuitarNote(57, 1, 5.5, 0.6, 'slide', 3, { naturalDecay:true, hardStopAt, glide:{ fromMidi:55, sec } });
+  assert.equal(sources, before.sources + 3, 'a gated (not natural) voice is not continued');
+  context.playGuitarNote(59, 1, 6, 1, null, 2, { naturalDecay:true, hardStopAt });
+  context.playGuitarNote(61, 1, 6.5, 0.6, 'slide', 2, { glide:{ fromMidi:59, sec } });
+  assert.equal(sources, before.sources + 5, 'a gated slide (input-screen preview) plucks its own voice');
+  context.playGuitarNote(64, 1, 7, 0.6, 'slide', 1, { naturalDecay:true, hardStopAt, glide:{ fromMidi:59, sec } });
+  assert.equal(sources, before.sources + 6, 'a ringing note on another string is not continued');
+
+  context.appState.synthEngine = 'classic';
+  context.playGuitarNote(52, 1, 10, 1, null, 5, { naturalDecay:true, hardStopAt });
+  const classic = context.trackedGuideVoices.at(-1);
+  const oscillatorCount = oscillators.length;
+  context.playGuitarNote(55, 1, 11, 0.6, 'slide', 5, { naturalDecay:true, hardStopAt, glide:{ fromMidi:52, sec } });
+  assert.equal(oscillators.length, oscillatorCount, 'a classic slide creates no new oscillators');
+  const freq = 440 * Math.pow(2, (52 - 69) / 12);
+  classic.srcs.forEach((oscillator, index) => {
+    const events = oscillator.frequency.events.slice(-2);
+    assert.ok(events[0][0] === 'set' && Math.abs(events[0][1] - freq * (index + 1)) < 1e-9 && events[0][2] === 11 &&
+      events[1][0] === 'exponential' && Math.abs(events[1][1] - freq * (index + 1) * ratio(3)) < 1e-9 && events[1][2] === 11 + sec,
+      'classic oscillator ' + (index + 1) + ' glides to the slide target');
+  });
+
+  const sampler = context.__audioHooks.GuitarSampler;
+  sampler.setInstrumentBuffers('guitar', [{ midi:49, buffer:{ duration:3 } }]);
+  context.appState.synthEngine = 'sampled-guitar';
+  context.playGuitarNote(52, 1, 12, 1, null, 6, { naturalDecay:true, hardStopAt });
+  const sampled = context.trackedGuideVoices.at(-1);
+  const sampledSources = sources;
+  context.playGuitarNote(55, 1, 13, 0.6, 'slide', 6, { naturalDecay:true, hardStopAt, glide:{ fromMidi:52, sec } });
+  assert.equal(sources, sampledSources, 'a sampled slide creates no new source');
+  const sampledRate = sampled.srcs[0].playbackRate.events.slice(-2);
+  assert.ok(sampledRate[0][0] === 'set' && Math.abs(sampledRate[0][1] - ratio(3)) < 1e-9 && sampledRate[0][2] === 13 &&
+    sampledRate[1][0] === 'exponential' && Math.abs(sampledRate[1][1] - ratio(6)) < 1e-9 && sampledRate[1][2] === 13 + sec,
+    'the sampled source glides from its shifted rate to the slide target');
+});
+
 test('articulation profile separation and KS buffer cache keys distinguish apoyando, slur, harmonic, and normal notes', function(){
   const { context } = makeContext(0);
   const hooks = context.__audioHooks;

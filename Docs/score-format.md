@@ -160,7 +160,7 @@ node -e "var q = String.fromCharCode(96); require('./src/score-prompt.js').RHYTH
 - 앞 음을 정하는 규칙은 슬러와 같다(`GuitarNotation.linkSlurs`): 같은 줄에서 마지막으로 친 음이고, 사이 `-`와 마디 줄은 되지만 쉼은 안 된다. 곡 처음·쉼 뒤·같은 줄 음 없음·같은 높이는 `INVALID_SLIDE` 오류다.
 - 방향은 앞 음보다 높으면 `up`, 낮으면 `down`이다(파싱 결과의 `slideType`, 출발 음 높이는 `slideFromMidi`).
 - `!`·`h`·`s`와 같이 못 쓴다. 화음 안에서는 구성음마다 따로 붙는다.
-- 소리: 오른손으로 다시 치지 않는 음이라 gain은 슬러와 같은 `SLUR_GAIN`이고, 출발 음 높이에서 시작해 짧게 제 높이로 미끄러진다(`src/guide.js`의 `SLIDE_GLIDE_SEC`·`SLIDE_MAX_SHARE`, [리듬·오디오 계약](beginner-rhythm.md)).
+- 소리: 다시 치지 않는다. 같은 줄에서 울리던 앞 음이 끊기지 않고 그대로 짧게 제 높이로 미끄러진다. 앞 음이 울리고 있지 않을 때(재생을 슬라이드 음에서 시작한 경우 등)만 슬러와 같은 `SLUR_GAIN` 세기로 새로 내고 출발 음 높이에서 미끄러진다(`src/guide.js`의 `SLIDE_GLIDE_SEC`·`SLIDE_MAX_SHARE`, [리듬·오디오 계약](beginner-rhythm.md)).
 - 연습 화면 TAB은 프렛 앞에 방향을 붙인다: 올라가면 `/7`, 내려가면 `\5`(`.fret-slide`). 판정이 틀어진 슬라이드는 `—7`이다. 악보 입력 화면은 슬라이드가 든 악보를 받아 내보내고 카드 TAB에 같은 글자를 보여 준다. 오선에는 두 머리를 잇는 직선으로 그린다([오선 미리보기](staff-notation.md#슬라이드-직선)). 악보 입력 화면은 입력판 `/ 슬라이드` 단추와 `/` 키로 넣는다([악보 입력](tab-input.md), [오선 입력](staff-input.md)).
 - 출발 음이 없는 글리산도(음 앞뒤의 짧은 사선·곡선)는 받지 않는다. 변환기도 빼고 메모에 남긴다(alphaTex 프롬프트는 그 박에 `{txt "글리산도 생략"}`을 달게 한다).
 
