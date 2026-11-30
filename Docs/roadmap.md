@@ -2,8 +2,8 @@
 
 ## 샘플링 음원 청취 비교와 결정
 
-가이드 음원은 `기타 (합성)`(`ks`), `기타 (샘플)`(`sampled-guitar`), `피아노 (합성)`(`classic`), `피아노 (샘플)`(`sampled-piano`) 넷이다. 샘플 음원은 `src/sampler.js`가 처음 쓸 때 받아 오고, 출처·라이선스와 재생 규칙은 [리듬·오디오](beginner-rhythm.md)의 오디오 출력 절에 있다. 음량(`SAMPLED_VOICE_GAIN`)은 오프라인 렌더링 RMS로 대신 내는 합성 음원에 맞췄고, 실제 기기에서 들어 본 비교는 아직 하지 않았다.
+가이드 음원은 콘솔의 `기타`/`피아노` 버튼과 `합성`/`샘플` 버튼의 조합으로 넷이다(`ks`, `sampled-guitar`, `classic`, `sampled-piano`, [화면·조작](ui.md)). 합성 음원은 콘서트홀을 켜고 샘플 음원은 끈다. 샘플 음원은 `src/sampler.js`가 처음 쓸 때 받아 오고, 출처·라이선스와 재생 규칙은 [리듬·오디오](beginner-rhythm.md)의 오디오 출력 절에 있다. 음량(`SAMPLED_VOICE_GAIN`)은 콘서트홀 없는 샘플과 콘서트홀을 켠 같은 악기 합성 음원의 오프라인 렌더링 RMS로 맞췄고, 실제 기기에서 들어 본 비교는 아직 하지 않았다.
 
 1. **기타 샘플 청취 비교**: 실제 연습곡(아르페지오·하모닉스·슬라이드·빠른 반복음 포함)을 `ks`와 `sampled-guitar`로 번갈아 들어 음질·음량·여운을 비교한다. 하모닉스와 아포얀도는 샘플에 따로 없어서 음량만 바뀌는 점, 같은 줄 끊기·슬라이드가 자연스러운지 본다.
 2. **피아노 샘플 청취 비교**: `classic`과 `sampled-piano`를 같은 곡으로 비교한다.
-3. **결정**: 기타는 `ks` 유지·샘플 병행·샘플 교체, 피아노는 `classic` 병행·교체 가운데 고른다. 교체하면 기본값(`appState.synthEngine`), 드롭박스 항목, 대신 낼 합성 음원(`SAMPLED_ENGINES`의 `fallbackEngine`), 관련 테스트를 같이 고친다.
+3. **결정**: 기타는 `ks` 유지·샘플 병행·샘플 교체, 피아노는 `classic` 병행·교체 가운데 고른다. 교체하면 기본값(`appState.synthEngine`), 음원 버튼 조합(`ENGINE_CHOICES`), 대신 낼 합성 음원(`SAMPLED_ENGINES`의 `fallbackEngine`), 관련 테스트를 같이 고친다.

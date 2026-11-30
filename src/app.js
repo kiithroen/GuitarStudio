@@ -2066,42 +2066,8 @@
     syncTempoRampUI();
     $('#guideSoundBtn').setAttribute('aria-pressed', String(appState.guideSound));
     $('#guideSoundBtn').setAttribute('data-active', String(appState.guideSound));
-    $('#guideSoundBtn').textContent = appState.guideSound ? '가이드음' : '가이드음 끔';
-    var engineSelect = $('#engineSelect');
-    if (engineSelect){
-      engineSelect.value = appState.synthEngine;
-      var sampledInst = typeof sampledInstrumentForEngine === 'function' ? sampledInstrumentForEngine(appState.synthEngine) : null;
-      var sampleStatus = sampledInst && typeof GuitarSampler !== 'undefined' ? GuitarSampler.getStatus(sampledInst) : '';
-      if (sampleStatus){
-        engineSelect.setAttribute('data-sample-status', sampleStatus);
-      } else {
-        engineSelect.removeAttribute('data-sample-status');
-      }
-      var sampledInfo = SAMPLED_ENGINES[appState.synthEngine];
-      if (sampledInfo){
-        if (sampleStatus === 'loading'){
-          engineSelect.title = sampledInfo.label + ' 음원을 불러오는 중입니다';
-        } else if (sampleStatus === 'error'){
-          engineSelect.title = sampledInfo.label + '을 불러오지 못해 ' + sampledInfo.fallbackLabel + '으로 재생합니다';
-        } else if (sampleStatus === 'ready'){
-          engineSelect.title = sampledInfo.label + ' 음원을 사용 중입니다';
-        } else {
-          engineSelect.title = sampledInfo.label + ' 음원 (처음 재생 시 불러옵니다)';
-        }
-      } else if (appState.synthEngine === 'classic'){
-        engineSelect.title = '피아노 합성 음원(가이드 톤)을 사용 중입니다';
-      } else {
-        engineSelect.title = '기타 합성 음원(Karplus-Strong 물리 모델)을 사용 중입니다';
-      }
-    }
-    if ($('#toggleFxBtn')){
-      var isFx = !!appState.acousticFx;
-      $('#toggleFxBtn').setAttribute('data-active', String(isFx));
-      $('#toggleFxBtn').textContent = isFx ? '콘서트홀' : '드라이';
-      $('#toggleFxBtn').title = isFx
-        ? '콘서트홀 풍성 음향 켜짐 (클릭 또는 F로 또렷한 드라이 톤 전환)'
-        : '또렷한 드라이 톤 켜짐 (클릭 또는 F로 풍성한 콘서트홀 전환)';
-    }
+    $('#guideSoundBtn').textContent = appState.guideSound ? '가이드음' : '끔';
+    syncEngineButtons();
     updateAudioOffsetBadge();
     var defBpm = curSong ? (Number(curSong.bpm) || 64) : 64;
     if ($('#defaultBpmTxt')) $('#defaultBpmTxt').textContent = defBpm;
@@ -2264,62 +2230,82 @@
     playGuitarNote(64, 1.0, now + 0.014, 1.0, 'apoyando', 1);
   }
 
-  if ($('#engineSelect')){
-    $('#engineSelect').addEventListener('change', function(e){
-      var nextEngine = typeof SYNTH_ENGINES !== 'undefined' && SYNTH_ENGINES.indexOf(e.target.value) >= 0 ? e.target.value : 'ks';
-      appState.synthEngine = nextEngine;
-      updateAudioFxRouting();
+  // 가이드 음원 버튼 두 개(악기 #instrumentBtn, 소리 방식 #soundSourceBtn)의 글자와 안내. 글자는 지금 고른 값이다.
+  function syncEngineButtons(){
+    var choice = ENGINE_CHOICES[appState.synthEngine];
+    var instrumentBtn = $('#instrumentBtn'), sourceBtn = $('#soundSourceBtn');
+    if (!choice || !instrumentBtn || !sourceBtn) return;
+    var isGuitar = choice.instrument === 'guitar';
+    instrumentBtn.textContent = isGuitar ? '기타' : '피아노';
+    instrumentBtn.title = '가이드 음원 악기: ' + (isGuitar ? '기타' : '피아노') + ' (누르면 ' + (isGuitar ? '피아노' : '기타') + '로 바꿉니다)';
+    var sampledInfo = SAMPLED_ENGINES[appState.synthEngine];
+    var sampleStatus = sampledInfo && typeof GuitarSampler !== 'undefined' ? GuitarSampler.getStatus(sampledInfo.instrument) : '';
+    sourceBtn.textContent = sampledInfo ? '샘플' : '합성';
+    if (sampleStatus) sourceBtn.setAttribute('data-sample-status', sampleStatus);
+    else sourceBtn.removeAttribute('data-sample-status');
+    var detail;
+    if (sampledInfo){
+      if (sampleStatus === 'loading') detail = sampledInfo.label + ' 음원을 불러오는 중입니다';
+      else if (sampleStatus === 'error') detail = sampledInfo.label + '을 불러오지 못해 ' + sampledInfo.fallbackLabel + '으로 재생합니다';
+      else if (sampleStatus === 'ready') detail = sampledInfo.label + ' 음원을 사용 중입니다';
+      else detail = sampledInfo.label + ' 음원입니다(처음 재생할 때 불러옵니다)';
+      detail += '. 녹음에 공간과 몸통 소리가 들어 있어 콘서트홀 울림은 더하지 않습니다';
+    } else {
+      detail = (isGuitar ? '기타 합성 음원(Karplus-Strong 물리 모델)' : '피아노 합성 음원(가이드 톤)') + '을 사용 중입니다. 콘서트홀 울림이 함께 납니다';
+    }
+    sourceBtn.title = detail + ' (누르면 ' + (sampledInfo ? '합성으로' : '샘플로') + ' 바꿉니다)';
+  }
+
+  // 가이드 음원을 바꾼다. 콘서트홀 켬 여부도 음원이 정한다(concertHallForEngine).
+  function setSynthEngine(nextEngine){
+    if (SYNTH_ENGINES.indexOf(nextEngine) < 0) nextEngine = 'ks';
+    appState.synthEngine = nextEngine;
+    appState.acousticFx = concertHallForEngine(nextEngine);
+    updateAudioFxRouting();
+    syncConsoleUI();
+    saveAppState();
+    // 음원 차이를 바로 비교할 수 있도록 정지 상태에서는 짧은 저음+멜로디 프리뷰를 울린다(샘플은 다 불러온 뒤)
+    if (isPlaying || !appState.guideSound) return;
+    var sampledInfo = SAMPLED_ENGINES[nextEngine];
+    if (!sampledInfo || typeof GuitarSampler === 'undefined'){
+      playEnginePreview();
+      return;
+    }
+    ensureAudioCtx();
+    if (GuitarSampler.isReady(sampledInfo.instrument)){
+      playEnginePreview();
+      return;
+    }
+    $('#phaseTxt').textContent = sampledInfo.label + '을 불러오는 중입니다…';
+    GuitarSampler.preload(sampledInfo.instrument, actx).then(function(ok){
       syncConsoleUI();
-      saveAppState();
-      if (typeof e.target.blur === 'function') e.target.blur();
-      var sampledInst = typeof sampledInstrumentForEngine === 'function' ? sampledInstrumentForEngine(nextEngine) : null;
-      if (sampledInst && typeof GuitarSampler !== 'undefined'){
-        var needsLoad = !GuitarSampler.isReady(sampledInst);
-        if (!isPlaying && appState.guideSound){
-          ensureAudioCtx();
-          if (!needsLoad){
-            playEnginePreview();
-            return;
-          }
-          var sampledInfo = SAMPLED_ENGINES[nextEngine];
-          $('#phaseTxt').textContent = sampledInfo.label + '을 불러오는 중입니다…';
-          GuitarSampler.preload(sampledInst, actx).then(function(ok){
-            syncConsoleUI();
-            if (appState.synthEngine !== nextEngine) return;
-            if (!isPlaying && appState.guideSound){
-              $('#phaseTxt').textContent = ok
-                ? sampledInfo.label + ' 준비 완료'
-                : sampledInfo.label + '을 불러오지 못해 ' + sampledInfo.fallbackLabel + '으로 재생합니다.';
-              playEnginePreview();
-            }
-          });
-        }
-        return;
-      }
-      // 음원 차이를 바로 비교할 수 있도록 정지 상태에서는 짧은 저음+멜로디 프리뷰 재생
+      if (appState.synthEngine !== nextEngine) return;
       if (!isPlaying && appState.guideSound){
+        $('#phaseTxt').textContent = ok
+          ? sampledInfo.label + ' 준비 완료'
+          : sampledInfo.label + '을 불러오지 못해 ' + sampledInfo.fallbackLabel + '으로 재생합니다.';
         playEnginePreview();
       }
+    });
+  }
+
+  // 악기 버튼은 소리 방식을, 소리 방식 버튼은 악기를 그대로 두고 나머지 하나만 바꾼다.
+  if ($('#instrumentBtn')){
+    $('#instrumentBtn').addEventListener('click', function(){
+      var choice = ENGINE_CHOICES[appState.synthEngine];
+      setSynthEngine(engineForChoice(choice.instrument === 'guitar' ? 'piano' : 'guitar', choice.source));
+    });
+  }
+  if ($('#soundSourceBtn')){
+    $('#soundSourceBtn').addEventListener('click', function(){
+      var choice = ENGINE_CHOICES[appState.synthEngine];
+      setSynthEngine(engineForChoice(choice.instrument, choice.source === 'synth' ? 'sample' : 'synth'));
     });
   }
 
   if (typeof GuitarSampler !== 'undefined' && typeof GuitarSampler.onStatusChange === 'function'){
     GuitarSampler.onStatusChange(function(){
       syncConsoleUI();
-    });
-  }
-
-  if ($('#toggleFxBtn')){
-    $('#toggleFxBtn').addEventListener('click', function(){
-      appState.acousticFx = !appState.acousticFx;
-      updateAudioFxRouting();
-      syncConsoleUI();
-      saveAppState();
-      // 청음 피드백을 위해 살짝 단음 프리뷰 재생 (연습 정지 상태일 때 사용자가 음색 차이를 바로 체감)
-      if (!isPlaying && appState.guideSound){
-        ensureAudioCtx();
-        playGuitarNote(64, 0.45, actx.currentTime + 0.02, 0.9, null);
-      }
     });
   }
 
@@ -2404,9 +2390,6 @@
     } else if (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ'){
       e.preventDefault();
       $('#guideSoundBtn').click();
-    } else if (e.key === 'f' || e.key === 'F' || e.key === 'ㄹ'){
-      e.preventDefault();
-      if ($('#toggleFxBtn')) $('#toggleFxBtn').click();
     } else if (e.key === 't' || e.key === 'T' || e.key === 'ㅅ'){
       e.preventDefault();
       if (curSong && curSong.type === 'structured'){
@@ -2897,7 +2880,6 @@
     $('#sympAmountRange').value = s;
     $('#sympAmountVal').textContent = s ? s + '%' : '꺼짐';
     if ($('#toneEngineNote')) $('#toneEngineNote').hidden = isKs;
-    $('#toneFxNote').hidden = !isKs || !!appState.acousticFx;
   }
   $('#toneOpenBtn').addEventListener('click', function(){
     syncToneUI();
@@ -2905,14 +2887,6 @@
   });
   $('#closeToneBtn').addEventListener('click', function(){
     $('#toneModal').hidden = true;
-  });
-  // 드라이 모드에서는 슬라이더를 움직여도 들리지 않으므로 창 안에서 바로 콘서트홀로 전환
-  $('#toneFxOnBtn').addEventListener('click', function(){
-    appState.acousticFx = true;
-    updateAudioFxRouting();
-    syncConsoleUI();
-    saveAppState();
-    syncToneUI();
   });
   // 드래그 중에는 소리만 바로 반영하고, 손을 뗐을 때 저장
   $('#bodyAmountRange').addEventListener('input', function(e){

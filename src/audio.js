@@ -787,8 +787,8 @@
       pitchParams: [{ param: o1.frequency, base: freq }, { param: o2.frequency, base: freq * 2 }, { param: o3.frequency, base: freq * 3 }] };
   }
 
-  // 샘플 음원 악기별 음량(배율): 같은 곡에서 대신 쓰는 합성 음원과 체감 크기가 비슷하도록 잰 값.
-  var SAMPLED_VOICE_GAIN = { piano: 0.52, guitar: 6.0 };
+  // 샘플 음원 악기별 음량(배율): 같은 곡에서 콘서트홀 없이 낸 샘플이 콘서트홀을 켠 같은 악기 합성 음원과 체감 크기가 비슷하도록 잰 값.
+  var SAMPLED_VOICE_GAIN = { piano: 0.46, guitar: 6.0 };
 
   function buildSampledVoice(instrument, midi, t, dur, scale, isBass, artOrApo, isFx, exactDuration, hardStopAt, naturalDecay, strNo, glide){
     if (typeof GuitarSampler === 'undefined') return null;
