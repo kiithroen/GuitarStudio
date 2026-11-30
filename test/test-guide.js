@@ -369,6 +369,34 @@ assert.equal(crossBarResume[0].duration, 2, 'parsed resume uses only the remaini
 }
 
 {
+  // 슬러(s): 지금 치는 음의 이벤트에만 앞 음 높이 legatoFrom 이 실리고, scheduleBeatGuide 가 카포를 반영해 playGuitarNote 의 legatoFrom 으로 넘긴다.
+  // 복원(resumeHold)과 슬라이드·보통 음에는 실리지 않는다
+  const slurScore = parser.parseScore('[-] E4 sF4 - sE4@1/sF4@1 | ""\n[-] E2@6+E4@1 E2@6+sF4@1 gG4@1 -', 4);
+  assert.deepEqual(slurScore.errors, []);
+  const slurMeasures = slurScore.measures;
+  const slurEvents = (m, b, extra) => Array.from(context.getBeatGuideEvents(slurMeasures[m].beats[b], Object.assign({ startTime:0, slotDuration:0.5, measures:slurMeasures }, extra || {})).filter(event => event.kind === 'note'));
+  const midiOf = token => parser.parseNoteToken(token, 0).midi;
+  assert.equal('legatoFrom' in slurEvents(0, 0)[0], false, 'a plain note has no legatoFrom');
+  const slurNote = slurEvents(0, 1)[0];
+  assert.deepEqual([slurNote.articulation, slurNote.gain, slurNote.legatoFrom, 'glideFrom' in slurNote], ['slur', context.SLUR_GAIN, midiOf('E4'), false], 'a slur carries the pitch it comes from');
+  assert.deepEqual(slurEvents(0, 3).map(event => event.legatoFrom), [midiOf('F4'), midiOf('E4@1')], 'in a subdivision each slur comes from the note just before it');
+  assert.deepEqual(slurEvents(1, 1).map(event => [event.note.midi, event.legatoFrom]), [[parser.STRINGS[5].midi, undefined], [midiOf('F4'), midiOf('E4@1')]], 'in a chord only the slurred component');
+  const slideAfterSlur = slurEvents(1, 2)[0];
+  assert.deepEqual([slideAfterSlur.glideFrom, 'legatoFrom' in slideAfterSlur], [midiOf('F4@1'), false], 'a slide carries glideFrom, not legatoFrom');
+  const heldSlur = parser.parseScore('[-] E4 sF4 - r', 4);
+  const restoredSlur = Array.from(context.getBeatGuideEvents(heldSlur.measures[0].beats[2], { startTime:1, slotDuration:0.5, measures:heldSlur.measures, resumeHold:true }).filter(event => event.kind === 'note'));
+  assert.ok(restoredSlur.length > 0 && restoredSlur.every(event => !('legatoFrom' in event)), 'a restored slur note is played as it is');
+
+  calls.length = 0;
+  context.scheduleBeatGuide(slurMeasures[0].beats[1], { startTime:1, slotDuration:0.5, measures:slurMeasures, capo:2 });
+  const slurCall = calls.filter(call => call[0] === 'note')[0];
+  assert.deepEqual([slurCall[1], slurCall[7].legatoFrom, 'glide' in slurCall[7], slurCall[7].naturalDecay], [midiOf('F4') + 2, midiOf('E4') + 2, false, true], 'legatoFrom includes the capo and passes no glide');
+  calls.length = 0;
+  context.scheduleBeatGuide(slurMeasures[0].beats[0], { startTime:0, slotDuration:0.5, measures:slurMeasures });
+  assert.equal('legatoFrom' in calls.filter(call => call[0] === 'note')[0][7], false, 'a plain note passes no legatoFrom');
+}
+
+{
   // 빈칸 _ : 이벤트 0, 시간 0. 유지는 빈칸을 건너 이어지고 길이에 빈칸이 들어가지 않는다
   const skipScore = parser.parseScore('[Am] A2+E3 - - _\n[C] - E4 _ _\n[-] _ _ _ G4', 4);
   assert.deepEqual(skipScore.errors, []);

@@ -95,8 +95,9 @@ function getBeatGuideEvents(beat, options){
       var gain = articulationGain(articulation);
       var event = { kind:'note', note:note, duration:duration - delay, when:when + delay,
         gain:gain, articulation:articulation, str:note.str };
-      // 슬라이드: 지금 치는 조각만 출발 음 높이에서 미끄러진다(resume 복원은 미끄러지지 않는다)
+      // 슬라이드는 출발 음 높이에서 미끄러지고, 슬러는 앞 음에서 바로 이어진다. 지금 치는 조각만 해당한다(resume 복원은 아니다)
       if (struck && articulation === 'slide' && typeof note.slideFromMidi === 'number') event.glideFrom = note.slideFromMidi;
+      if (struck && articulation === 'slur' && typeof note.slurFromMidi === 'number') event.legatoFrom = note.slurFromMidi;
       events.push(event);
     });
   }
@@ -144,6 +145,7 @@ function scheduleBeatGuide(beat, options){
     if (event.glideFrom != null){
       playOptions.glide = { fromMidi:soundingMidi(event.glideFrom, options.capo), sec:Math.min(SLIDE_GLIDE_SEC, event.duration * SLIDE_MAX_SHARE) };
     }
+    if (event.legatoFrom != null) playOptions.legatoFrom = soundingMidi(event.legatoFrom, options.capo);
     playGuitarNote(midi, event.duration, event.when, event.gain, event.articulation, event.str, playOptions);
   });
   return events;

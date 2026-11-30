@@ -310,24 +310,26 @@ async function testConcertHallOfflineRender(client){
   process.stdout.write('Browser checkpoint: OfflineAudioContext legacy exact API matrix, KS/classic hard cutoff, 12 duration/FX cases, isolated hall tail, 12 six-string chords, four actual scheduleBeatGuide Lv.6 first-measure renders, short-subdivision E2 natural-tail comparison, and m9 F#4/D#4 direct-sound sustain windows passed (wet tail ratio ' + render.tailRatio.toFixed(4) + ', max chord peak ' + Math.max.apply(null,render.chords.map(function(chord){return chord.peak;})).toFixed(4) + ')\n');
 }
 
-// 슬라이드는 다시 치지 않는다: 실제 악보를 scheduleBeatGuide로 오프라인 렌더링해, 슬라이드 순간 음량이 튀지 않고
-// (같은 자리를 그냥 다시 친 대조 악보는 튄다) 미끄럼이 끝나면 도착 음 높이로 울리는지 잰다. 음 높이는 파서가 읽은 값에서 셈한다.
-async function testSlideGlidesRingingNote(client){
+// 슬라이드·슬러는 다시 치지 않는다: 실제 악보를 scheduleBeatGuide로 오프라인 렌더링해, 그 순간 음량이 튀지 않고
+// (같은 자리를 그냥 다시 친 대조 악보는 튄다) 미끄럼이나 높이 바꿈이 끝나면 도착 음 높이로 울리는지 잰다. 음 높이는 파서가 읽은 값에서 셈한다.
+async function testLegatoContinuesRingingNote(client){
   const render = await client.evaluate(`(async function(){
     var saved = { actx:window.actx, outGain:window.outGain, clickBus:window.clickBus, guitarBus:window.guitarBus,
       dryGainNode:window.dryGainNode, wetGainNode:window.wetGainNode, reverbNode:window.reverbNode,
       bodyModes:window.bodyModes, trackedGuideVoices:window.trackedGuideVoices, stringVoices:window.stringVoices,
       acousticFx:appState.acousticFx, bodyAmount:appState.bodyAmount, sympAmount:appState.sympAmount, synthEngine:appState.synthEngine };
     var rate = 48000, win = 2048, startTime = 0.1, bpm = 60;
+    // 자기상관이 가장 큰 값의 95% 이상인 첫 봉우리의 주기(두 배 주기를 고르는 한 옥타브 아래 오판을 피한다)
     function pitchAt(x, t){
-      var start = Math.floor(t * rate - win / 2), best = 0, bestLag = 0;
-      for (var lag = Math.floor(rate / 700); lag < Math.floor(rate / 70); lag++){
+      var start = Math.floor(t * rate - win / 2), lo = Math.floor(rate / 700), hi = Math.floor(rate / 70), rs = [];
+      for (var lag = lo; lag < hi; lag++){
         var s = 0, e1 = 0, e2 = 0;
         for (var j = 0; j < win - lag; j++){ s += x[start + j] * x[start + j + lag]; e1 += x[start + j] * x[start + j]; e2 += x[start + j + lag] * x[start + j + lag]; }
-        var r = s / Math.sqrt(e1 * e2 + 1e-12);
-        if (r > best){ best = r; bestLag = lag; }
+        rs.push(s / Math.sqrt(e1 * e2 + 1e-12));
       }
-      return 69 + 12 * Math.log2(rate / bestLag / 440);
+      var best = Math.max.apply(null, rs), pick = rs.indexOf(best);
+      for (var i = 1; i < rs.length - 1; i++){ if (rs[i] >= 0.95 * best && rs[i] >= rs[i - 1] && rs[i] >= rs[i + 1]){ pick = i; break; } }
+      return 69 + 12 * Math.log2(rate / (lo + pick) / 440);
     }
     function rmsDb(x, t){
       var start = Math.floor(t * rate - win / 2), sum = 0;
@@ -336,7 +338,7 @@ async function testSlideGlidesRingingNote(client){
     }
     async function renderScore(engine, raw){
       var parsed = parseScore(raw, 4);
-      if (parsed.errors.length) throw new Error('slide fixture parse failed: ' + JSON.stringify(parsed.errors));
+      if (parsed.errors.length) throw new Error('legato fixture parse failed: ' + JSON.stringify(parsed.errors));
       var ctx = new OfflineAudioContext(1, rate * 2.2, rate), created = 0;
       ctx.resume = function(){ return Promise.resolve(); };
       var createSource = ctx.createBufferSource.bind(ctx), createOscillator = ctx.createOscillator.bind(ctx);
@@ -359,9 +361,7 @@ async function testSlideGlidesRingingNote(client){
     var results = [];
     try {
       for (var engine of ['ks', 'classic']){
-        results.push(await renderScore(engine, 'E3@4 gG3@4 - -'));
-        results.push(await renderScore(engine, 'G3@4 gE3@4 - -'));
-        results.push(await renderScore(engine, 'E3@4 G3@4 - -'));
+        for (var raw of ['E3@4 gG3@4 - -', 'G3@4 gE3@4 - -', 'E3@4 sF#3@4 - -', 'F#3@4 sE3@4 - -', 'E3@4 G3@4 - -']) results.push(await renderScore(engine, raw));
       }
     } finally {
       Object.keys(saved).forEach(function(key){
@@ -370,20 +370,20 @@ async function testSlideGlidesRingingNote(client){
     }
     return results;
   })()`);
-  const slides = render.filter(item => /\sg/.test(item.raw));
-  const plucks = render.filter(item => !/\sg/.test(item.raw));
-  assert.equal(slides.length, 4, 'KS and classic each render a slide up and a slide down');
-  slides.forEach(item => {
+  const legato = render.filter(item => /\s[gs]/.test(item.raw));
+  const plucks = render.filter(item => !/\s[gs]/.test(item.raw));
+  assert.equal(legato.length, 8, 'KS and classic each render a slide up and down and a hammer-on and pull-off');
+  legato.forEach(item => {
     const label = item.engine + ' ' + item.raw + ': ' + JSON.stringify(item);
-    assert.equal(item.created, item.perVoice, 'the slide creates no new source or oscillator (' + label + ')');
-    assert.ok(item.jumpDb < 1 && item.jumpDb > -3, 'the level neither jumps up nor drops out at the slide, it keeps decaying (' + label + ')');
-    assert.ok(Math.abs(item.pitchBefore - item.fromMidi) < 0.15, 'the start note sounds before the slide (' + label + ')');
-    assert.ok(Math.abs(item.pitchAfter - item.toMidi) < 0.15, 'the ringing note reaches the slide target (' + label + ')');
+    assert.equal(item.created, item.perVoice, 'the slide or slur creates no new source or oscillator (' + label + ')');
+    assert.ok(item.jumpDb < 1 && item.jumpDb > -3, 'the level neither jumps up nor drops out, it keeps decaying (' + label + ')');
+    assert.ok(Math.abs(item.pitchBefore - item.fromMidi) < 0.15, 'the start note sounds before (' + label + ')');
+    assert.ok(Math.abs(item.pitchAfter - item.toMidi) < 0.15, 'the ringing note reaches the target pitch (' + label + ')');
   });
   assert.ok(plucks.length === 2 && plucks.every(item => item.created > item.perVoice && item.jumpDb > 3),
-    'the control score that plucks the same notes again does jump, so the level check can tell a pluck from a slide: ' + JSON.stringify(plucks));
-  process.stdout.write('Browser checkpoint: slides glide the ringing KS/classic voice without a new pluck (level change ' +
-    Math.min.apply(null, slides.map(item => item.jumpDb)).toFixed(2) + '~' + Math.max.apply(null, slides.map(item => item.jumpDb)).toFixed(2) + ' dB, plucked control ' +
+    'the control score that plucks the same notes again does jump, so the level check can tell a pluck from a slide or slur: ' + JSON.stringify(plucks));
+  process.stdout.write('Browser checkpoint: slides and slurs continue the ringing KS/classic voice without a new pluck (level change ' +
+    Math.min.apply(null, legato.map(item => item.jumpDb)).toFixed(2) + '~' + Math.max.apply(null, legato.map(item => item.jumpDb)).toFixed(2) + ' dB, plucked control ' +
     Math.min.apply(null, plucks.map(item => item.jumpDb)).toFixed(1) + ' dB)\n');
 }
 
@@ -468,7 +468,7 @@ async function main() {
   await runBrowserSuite(async ({ cdp }) => {
     await cdp.evaluate('(async function(){ ensureAudioCtx(); if (window.actx && window.actx.state === "suspended") await window.actx.resume(); })()');
     await testConcertHallOfflineRender(cdp);
-    await testSlideGlidesRingingNote(cdp);
+    await testLegatoContinuesRingingNote(cdp);
     await testClickAudibleOverGuitar(cdp);
     process.stdout.write('Result: browser audio offline-render suite passed (0 console errors)\n');
   });

@@ -705,6 +705,60 @@ test('a slide keeps the ringing voice on its string and glides its pitch instead
     'the sampled source glides from its shifted rate to the slide target');
 });
 
+test('a slur keeps the ringing voice and changes its pitch at once; without a ringing start note it is plucked softly', function(){
+  const { context, oscillators } = makeContext(0, false);
+  context.appState.sympAmount = 0;
+  const bufferDuration = 4;
+  context.__audioHooks.replaceGetKsBuffer(() => ({ duration:bufferDuration }));
+  let sources = 0;
+  const createSource = context.actx.createBufferSource;
+  context.actx.createBufferSource = function(){ sources++; return createSource.call(this); };
+  const ratio = semis => Math.pow(2, semis / 12);
+  const hardStopAt = 20;
+
+  context.playGuitarNote(52, 1, 1, 1, null, 4, { naturalDecay:true, hardStopAt });
+  const first = context.trackedGuideVoices.at(-1);
+  const rate = first.srcs[0].playbackRate;
+  const baseSources = sources;
+  let seen = rate.events.length;
+  context.playGuitarNote(54, 1, 2, 0.6, 'slur', 4, { naturalDecay:true, hardStopAt, legatoFrom:52 });
+  assert.equal(sources, baseSources, 'a hammer-on from the ringing note creates no new source');
+  assert.equal(rate.cancelAt, 2, 'automation from the slur time on is replaced');
+  assert.deepEqual(rate.events.slice(seen), [['set', ratio(2), 2]], 'the pitch jumps at once, with no glide');
+  assert.equal(first.pitchMidi, 54);
+  assert.ok(Math.abs(first.end - (2 + (bufferDuration - 1) / ratio(2))) < 1e-9, 'the KS buffer end follows the faster rate');
+
+  seen = rate.events.length;
+  context.playGuitarNote(52, 1, 3, 0.6, 'slur', 4, { naturalDecay:true, hardStopAt, legatoFrom:54 });
+  assert.deepEqual(rate.events.slice(seen), [['set', 1, 3]], 'a pull-off goes back down on the same voice');
+  seen = rate.events.length;
+  context.playGuitarNote(55, 1, 3.5, 0.6, 'slide', 4, { naturalDecay:true, hardStopAt, glide:{ fromMidi:52, sec:0.08 } });
+  assert.deepEqual(rate.events.slice(seen), [['set', 1, 3.5], ['exponential', ratio(3), 3.58]], 'a slide after a slur continues the same voice');
+  assert.equal(sources, baseSources, 'the whole legato line stays on one source');
+
+  context.playGuitarNote(57, 1, 4, 0.6, 'slur', 3, { naturalDecay:true, hardStopAt, legatoFrom:55 });
+  assert.equal(sources, baseSources + 1, 'a slur with nothing ringing on its string is plucked');
+  const plucked = context.trackedGuideVoices.at(-1).srcs[0].playbackRate.events;
+  assert.ok(plucked[0][0] === 'set' && plucked[0][1] > 1 && plucked[0][1] < 1.01 && plucked[0][2] === 4, 'it starts with the small pluck bend, not from the earlier pitch');
+  context.playGuitarNote(59, 1, 5, 1, null, 2, { naturalDecay:true, hardStopAt });
+  context.playGuitarNote(61, 1, 5.5, 0.6, 'slur', 2, { legatoFrom:59 });
+  assert.equal(sources, baseSources + 3, 'a gated slur (input-screen preview) plucks its own voice');
+  context.playGuitarNote(62, 1, 6, 0.6, 'slur', 2, { naturalDecay:true, hardStopAt, legatoFrom:60 });
+  assert.equal(sources, baseSources + 4, 'a slur whose start pitch is not ringing is plucked');
+
+  context.appState.synthEngine = 'classic';
+  context.playGuitarNote(52, 1, 10, 1, null, 5, { naturalDecay:true, hardStopAt });
+  const classic = context.trackedGuideVoices.at(-1);
+  const oscillatorCount = oscillators.length;
+  context.playGuitarNote(50, 1, 11, 0.6, 'slur', 5, { naturalDecay:true, hardStopAt, legatoFrom:52 });
+  assert.equal(oscillators.length, oscillatorCount, 'a classic pull-off creates no new oscillators');
+  const freq = 440 * Math.pow(2, (52 - 69) / 12);
+  classic.srcs.forEach((oscillator, index) => {
+    const last = oscillator.frequency.events.at(-1);
+    assert.ok(last[0] === 'set' && Math.abs(last[1] - freq * (index + 1) * ratio(-2)) < 1e-9 && last[2] === 11, 'classic oscillator ' + (index + 1) + ' jumps to the slur pitch');
+  });
+});
+
 test('articulation profile separation and KS buffer cache keys distinguish apoyando, slur, harmonic, and normal notes', function(){
   const { context } = makeContext(0);
   const hooks = context.__audioHooks;

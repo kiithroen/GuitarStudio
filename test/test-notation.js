@@ -287,6 +287,15 @@ test('parseScore: slurType (hammer or pull) lands on the note, the subdivision p
   assert.equal(broken.measures[0].beats[1].slurType, undefined, 'a slur that does not link gets no direction');
   const acrossMeasures = parser.parseScore('[-] E4 - - -\n[-] sF4 - - -', 4);
   assert.equal(acrossMeasures.measures[1].beats[0].slurType, 'hammer');
+
+  // 앞 음 높이 slurFromMidi 도 slurType 과 같은 자리에 실린다(재생이 울리던 앞 음을 찾는 값)
+  const midiOf = function(token){ return parser.parseNoteToken(token, 0).midi; };
+  assert.deepEqual([beats[0].slurFromMidi, beats[1].slurFromMidi, beats[3].slurFromMidi], [undefined, midiOf('E4'), midiOf('F4')]);
+  assert.deepEqual(split.subNotes.map(function(part){ return part.slurFromMidi; }), [undefined, midiOf('E4'), midiOf('F4')]);
+  assert.deepEqual([top.slurFromMidi, top.chordNotes[1].slurFromMidi, top.bass.slurFromMidi], [midiOf('E4@1'), midiOf('E4@1'), undefined]);
+  assert.deepEqual([lowSlur.bass.slurFromMidi, lowSlur.chordNotes[0].slurFromMidi, lowSlur.slurFromMidi], [parser.STRINGS[5].midi, parser.STRINGS[5].midi, undefined]);
+  assert.equal(broken.measures[0].beats[1].slurFromMidi, undefined, 'a slur that does not link gets no start pitch');
+  assert.equal(beats[1].slideFromMidi, undefined, 'a slur has no slideFromMidi');
 });
 
 // 슬라이드(g): 잇기 규칙은 슬러와 같은 linkSlurs, 오류 코드와 파싱 결과가 다르다.

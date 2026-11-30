@@ -678,7 +678,7 @@
   }
   function serializeScoreMeasures(measures, separator){ return GuitarNotation.serializeScoreMeasures(measures, separator); }
 
-  // 슬러 음에 방향 slurType('hammer'|'pull')을, 슬라이드 음에 slideType('up'|'down')과 출발 음 높이 slideFromMidi를 단다.
+  // 슬러 음에 방향 slurType('hammer'|'pull')과 앞 음 높이 slurFromMidi를, 슬라이드 음에 slideType('up'|'down')과 출발 음 높이 slideFromMidi를 단다.
   // 잇기 규칙은 GuitarNotation.linkSlurs 하나다.
   // 단일 음은 beat(또는 분할 조각) 자신, 화음은 chordNotes 항목에 단다. 화음의 가장 낮은 음은 bass 에도,
   // 가장 높은 음은 beat(또는 조각) 자신에도 단다(연습 화면 TAB이 두 음 화음을 bass 와 beat 로 그린다).
@@ -713,7 +713,10 @@
           if (slide){
             holder.slideType = slideType;
             holder.slideFromMidi = result.fromMidi;
-          } else holder.slurType = result.type;
+          } else {
+            holder.slurType = result.type;
+            holder.slurFromMidi = result.fromMidi;
+          }
         }
         mark(target.note);
         if (!target.chord) return;

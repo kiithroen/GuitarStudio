@@ -840,14 +840,14 @@
     return Math.abs(toRatio - fromRatio) < 1e-9 ? sec * fromRatio : sec * (toRatio - fromRatio) / Math.log(toRatio / fromRatio);
   }
 
-  // 슬라이드 이어 가기: strNo 줄에서 출발 음(glide.fromMidi) 높이로 울리고 있는 자연 감쇠 보이스를 찾아,
-  // 새 보이스를 만들지 않고 그 보이스의 음높이를 t부터 glide.sec 동안 midi로 미끄러뜨린다.
-  // 이었으면 true, 이을 보이스가 없으면(재생을 슬라이드 음에서 시작한 경우 등) false를 돌려 새 보이스가 출발 음 높이에서 미끄러지게 한다.
-  function glideRingingVoice(strNo, midi, t, glide, hardStopAt){
+  // 슬라이드·슬러 이어 가기: strNo 줄에서 앞 음(fromMidi) 높이로 울리고 있는 자연 감쇠 보이스를 찾아, 새 보이스를 만들지 않고
+  // 그 보이스의 음높이를 t부터 midi로 바꾼다. 슬라이드는 sec초 동안 미끄러지고, 슬러(해머링·풀링)는 sec가 0이라 그 순간 바뀐다.
+  // 이었으면 true, 이을 보이스가 없으면(재생을 그 음에서 시작한 경우 등) false를 돌려 새 보이스를 내게 한다.
+  function continueRingingVoice(strNo, midi, t, fromMidi, sec, hardStopAt){
     var voice = null;
     (stringVoices[strNo] || []).forEach(function(v){
-      if (v.symp || !v.natural || !v.pitchParams || v.pitchMidi !== glide.fromMidi) return;
-      if (v.start >= t || v.end <= t + glide.sec) return;
+      if (v.symp || !v.natural || !v.pitchParams || v.pitchMidi !== fromMidi) return;
+      if (v.start >= t || v.end <= t + sec) return;
       if (!voice || v.start > voice.start) voice = v;
     });
     if (!voice) return false;
@@ -855,13 +855,15 @@
     var toRatio = Math.pow(2, (midi - voice.midi) / 12);
     voice.pitchParams.forEach(function(p){
       p.param.cancelScheduledValues(t);
-      p.param.setValueAtTime(p.base * fromRatio, t);
-      p.param.exponentialRampToValueAtTime(p.base * toRatio, t + glide.sec);
+      if (sec > 0){
+        p.param.setValueAtTime(p.base * fromRatio, t);
+        p.param.exponentialRampToValueAtTime(p.base * toRatio, t + sec);
+      } else p.param.setValueAtTime(p.base * toRatio, t);
     });
     voice.pitchMidi = midi;
     if (voice.bufferDuration > 0){
-      voice.pos += Math.max(0, t - voice.posAt) * voice.ratio + glideAdvance(fromRatio, toRatio, glide.sec);
-      voice.posAt = t + glide.sec;
+      voice.pos += Math.max(0, t - voice.posAt) * voice.ratio + (sec > 0 ? glideAdvance(fromRatio, toRatio, sec) : 0);
+      voice.posAt = t + sec;
       voice.ratio = toRatio;
       var naturalEnd = voice.posAt + Math.max(0, voice.bufferDuration - voice.pos) / toRatio;
       var bound = Number.isFinite(hardStopAt) ? hardStopAt : voice.hardStopAt;
@@ -896,8 +898,12 @@
     var hardStopAt = (exactDuration || naturalDecay) && options ? Number(options.hardStopAt) : NaN;
     var glide = options && options.glide && Number.isFinite(options.glide.fromMidi) && options.glide.sec > 0
       ? { fromMidi:options.glide.fromMidi, sec:options.glide.sec } : null;
-    // 슬라이드는 다시 치지 않는다: 같은 줄에서 출발 음이 울리고 있으면 그 소리가 그대로 미끄러진다.
-    if (glide && naturalDecay && sNo && glideRingingVoice(sNo, midi, t, glide, hardStopAt)) return;
+    // 슬라이드·슬러는 다시 치지 않는다: 같은 줄에서 앞 음이 울리고 있으면 그 소리가 그대로 미끄러지거나(슬라이드) 바로 높이를 바꾼다(슬러).
+    var legatoFrom = options && Number.isFinite(options.legatoFrom) ? options.legatoFrom : null;
+    if (naturalDecay && sNo){
+      if (glide && continueRingingVoice(sNo, midi, t, glide.fromMidi, glide.sec, hardStopAt)) return;
+      if (legatoFrom != null && continueRingingVoice(sNo, midi, t, legatoFrom, 0, hardStopAt)) return;
+    }
     var sampledInst = resolveSampledInstrument(appState.synthEngine);
     var voice = null;
     if (sampledInst){
