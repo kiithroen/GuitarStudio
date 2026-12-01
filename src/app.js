@@ -2259,13 +2259,34 @@
     updateActiveCursor(curMeasureIdx, 0, !!appState.guideSound);
   }
 
+  // 떠 있는 팝업(.modal-backdrop, hidden 속성으로 여닫는다). Esc 와 하드웨어 뒤로가기가 같이 쓴다.
+  function findOpenModal(){
+    return ['helpModal', 'audioOffsetModal', 'sheetSyncModal', 'backupModal', 'toneModal', 'barEditModal']
+      .map(function(id){ return $('#' + id); })
+      .find(function(m){ return m && !m.hidden; }) || null;
+  }
+
+  // 하드웨어 뒤로가기는 Esc 와 같은 순서로 팝업, 집중연습뷰를 닫는다. 닫을 것이 없으면 false(앱을 닫는다).
+  function handleNativeBack(){
+    var openModal = findOpenModal();
+    if (openModal){
+      openModal.hidden = true;
+      return true;
+    }
+    if (appState.isCompactPractice){
+      setCompactPractice(false);
+      return true;
+    }
+    return false;
+  }
+
   // 메인 화면 키보드 단축키 (Space: 연습 시작/정지, ←/→: 마디 이동, [/]: BPM 조절, R: 구간 반복, G: 소리 토글, F: 특수효과 토글, T: 보기 순환, P: 집중연습뷰, Home: 처음으로, Esc: 팝업/집중뷰 닫기)
   window.addEventListener('keydown', function(e){
     var tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
 
-    var openModal = [$('#helpModal'), $('#audioOffsetModal'), $('#sheetSyncModal'), $('#backupModal'), $('#toneModal'), $('#barEditModal')].find(function(m){ return m && !m.hidden; });
+    var openModal = findOpenModal();
     if (openModal){
       if (e.key === 'Escape'){
         e.preventDefault();
@@ -3115,14 +3136,7 @@
   setCompactPractice(false);
   syncNotationModeUI();
   if (window.GuitarNative){
-    window.GuitarNative.initBackButton({
-      onBack: function(){
-        var openModal = document.querySelector('.modal.open');
-        if (!openModal) return false;
-        openModal.classList.remove('open');
-        return true;
-      }
-    });
+    window.GuitarNative.initBackButton({ onBack: handleNativeBack });
   }
   Promise.all([
     loadExternalSongsJson(),

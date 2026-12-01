@@ -822,7 +822,7 @@
   if (window.GuitarNative && window.GuitarNative.isNativePlatform()){
     if (els.back){
       els.back.hidden = false;
-      els.back.addEventListener('click', function(){ location.href = 'index.html'; });
+      els.back.addEventListener('click', function(){ window.GuitarNative.returnToPage('index.html'); });
     }
     window.GuitarNative.initBackButton({ fallbackHref: 'index.html' });
   }

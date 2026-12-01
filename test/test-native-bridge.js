@@ -48,6 +48,29 @@ async function testExportJsonFile() {
   assert.strictEqual(shares.length, 1);
   assert.strictEqual(shares[0].url, 'file:///cache/backup.json');
 
+  // 공유 창을 닫으면 오류 없이 shared:false, 그 밖의 공유 오류와 파일 쓰기 오류는 그대로 던진다
+  function capWithShare(share, writeFile) {
+    return {
+      isNativePlatform: function () { return true; },
+      Plugins: {
+        Filesystem: { writeFile: writeFile || async function (opts) { return { uri: 'file:///cache/' + opts.path }; } },
+        Share: { share: share },
+      },
+    };
+  }
+  var canceled = await bridge.exportJsonFile('backup.json', '{}', {
+    capacitor: capWithShare(async function () { throw new Error('Share canceled'); }),
+  });
+  assert.deepStrictEqual(canceled, { shared: false });
+  var shared = await bridge.exportJsonFile('backup.json', '{}', { capacitor: capWithShare(async function () {}) });
+  assert.deepStrictEqual(shared, { shared: true });
+  await assert.rejects(bridge.exportJsonFile('backup.json', '{}', {
+    capacitor: capWithShare(async function () { throw new Error('Unsupported url'); }),
+  }), /Unsupported url/);
+  await assert.rejects(bridge.exportJsonFile('backup.json', '{}', {
+    capacitor: capWithShare(async function () {}, async function () { throw new Error('disk full'); }),
+  }), /disk full/);
+
   var webDownloads = [];
   await bridge.exportJsonFile('backup.json', '{"web":1}', {
     capacitor: { isNativePlatform: function () { return false; } },
@@ -104,23 +127,43 @@ function testInitBackButton() {
   assert.strictEqual(consumed, 1);
   assert.strictEqual(exited, 0);
 
-  // 2) fallbackHref가 있으면 이동
-  var loc = { href: '' };
-  bridge.initBackButton({ fallbackHref: 'index.html' }, { capacitor: cap, location: loc });
+  // 2) 하위 화면(fallbackHref): 앞 기록이 있으면 history.back(), 없으면 replace로 기록을 쌓지 않고 돌아간다
+  var replaced = [];
+  var subBacked = 0;
+  var loc = { href: '', replace: function (url) { replaced.push(url); } };
+  bridge.initBackButton({ fallbackHref: 'index.html' }, {
+    capacitor: cap, location: loc, history: { length: 3, back: function () { subBacked += 1; } },
+  });
   listeners[1].cb({ canGoBack: true });
-  assert.strictEqual(loc.href, 'index.html');
+  assert.strictEqual(subBacked, 1);
+  assert.deepStrictEqual(replaced, []);
+  listeners[1].cb({ canGoBack: false });
+  assert.deepStrictEqual(replaced, ['index.html']);
+  assert.strictEqual(loc.href, '', 'returning to the practice screen never pushes a history entry');
+  assert.strictEqual(exited, 0);
 
-  // 3) canGoBack이면 history.back(), 아니면 exitApp()
+  // 3) 첫 화면(fallbackHref 없음): 앞 기록이 있어도 history.back()으로 하위 화면에 되돌아가지 않고 앱을 닫는다
   var backed = 0;
-  bridge.initBackButton({}, {
+  bridge.initBackButton({ onBack: function () { return false; } }, {
     capacitor: cap,
-    history: { back: function () { backed += 1; } },
+    history: { length: 3, back: function () { backed += 1; } },
   });
   listeners[2].cb({ canGoBack: true });
-  assert.strictEqual(backed, 1);
-  assert.strictEqual(exited, 0);
-  listeners[2].cb({ canGoBack: false });
+  assert.strictEqual(backed, 0);
   assert.strictEqual(exited, 1);
+  listeners[2].cb({ canGoBack: false });
+  assert.strictEqual(exited, 2);
+}
+
+function testReturnToPage() {
+  var replaced = [];
+  var backed = 0;
+  var loc = { href: '', replace: function (url) { replaced.push(url); } };
+  bridge.returnToPage('index.html', undefined, { location: loc, history: { length: 2, back: function () { backed += 1; } } });
+  assert.strictEqual(backed, 1, 'without canGoBack, history.length > 1 goes back');
+  bridge.returnToPage('index.html', undefined, { location: loc, history: { length: 1, back: function () { backed += 1; } } });
+  assert.strictEqual(backed, 1);
+  assert.deepStrictEqual(replaced, ['index.html'], 'a first page replaces itself with the practice screen');
 }
 
 function testPrepareCapWeb() {
@@ -143,6 +186,7 @@ async function run() {
   await testExportJsonFile();
   testOpenAlphaTabPage();
   testInitBackButton();
+  testReturnToPage();
   testPrepareCapWeb();
   console.log('test-native-bridge: all passed');
 }

@@ -3256,8 +3256,57 @@ async function testSubdivisionCursor(client, httpPort) {
   process.stdout.write('Browser checkpoint: subdivision cursor (TAB pills, held notes, staff notes, card exclusion, playback-only motion) passed\n');
 }
 
+// 연습 화면의 하드웨어 뒤로가기: 팝업, 집중연습뷰 순서로 닫고, 닫을 것이 없으면 앞 기록이 있어도 앱을 닫는다
+async function testNativeBackButton(client, httpPort) {
+  const errorsBefore = client.consoleErrors.length;
+  const ready = 'document.readyState === "complete" && window.allSongs && window.allSongs.length >= ' + builtinSongCount + ' && window.curSong != null';
+  const load = async function(){
+    const before = client.events.filter(event => event.method === 'Page.loadEventFired').length;
+    await client.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/index.html` });
+    await waitForPageLoadAfter(client, before);
+    await waitForCondition(client, ready, 8000);
+  };
+  await client.evaluate('sessionStorage.setItem("gs.test.fakeNative", "1")');
+  try {
+    await load();
+    const result = await client.evaluate(`(function(){
+      var audit = window.__gsNative;
+      var back = function(){ audit.listeners[0].cb({ canGoBack: true }); };
+      var help = document.getElementById('helpModal');
+      var out = { listeners: audit.listeners.map(function(l){ return l.event; }) };
+      document.getElementById('helpModalOpenBtn').click();
+      out.helpOpened = !help.hidden;
+      back();
+      out.helpClosed = help.hidden;
+      out.exitsAfterModal = audit.exits;
+      document.getElementById('toggleCompactBtn').click();
+      out.compactOn = document.body.classList.contains('practice-compact');
+      back();
+      out.compactOff = !document.body.classList.contains('practice-compact');
+      out.exitsAfterCompact = audit.exits;
+      back();
+      out.exitsAfterNothing = audit.exits;
+      out.href = location.pathname;
+      return out;
+    })()`);
+    assert.deepEqual(result.listeners, ['backButton'], 'the practice screen registers one hardware back listener');
+    assert.equal(result.helpOpened, true, 'the help popup opens');
+    assert.equal(result.helpClosed, true, 'hardware back closes the open popup');
+    assert.equal(result.exitsAfterModal, 0, 'closing a popup does not exit the app');
+    assert.equal(result.compactOn && result.compactOff, true, 'hardware back leaves the compact practice view');
+    assert.equal(result.exitsAfterCompact, 0, 'leaving the compact view does not exit the app');
+    assert.equal(result.exitsAfterNothing, 1, 'with nothing to close, hardware back exits even when the WebView can go back');
+    assert.equal(result.href, '/index.html', 'hardware back on the practice screen never navigates back into a sub page');
+  } finally {
+    await client.evaluate('sessionStorage.removeItem("gs.test.fakeNative")');
+    await load();
+  }
+  assert.deepEqual(client.consoleErrors.slice(errorsBefore), [], 'no console errors in testNativeBackButton');
+  process.stdout.write('Browser checkpoint: native hardware back on the practice screen passed\n');
+}
+
 async function main() {
-  const appHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const appHtml =fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const scriptTags = [...appHtml.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
   assert.deepEqual(scriptTags.map(src => src.split('?')[0]), ['src/storage.js', 'src/app-state.js', 'src/native-bridge.js', 'src/notation.js', 'src/rhythm.js', 'src/parser.js', 'src/staff-layout.js', 'src/staff-svg.js', 'src/score-drafts.js', 'src/score.js', 'src/audio.js', 'src/guide.js', 'src/image-analysis.js', 'src/fretboard.js', 'src/score-ui.js', 'src/sheets.js', 'src/score-prompt.js', 'src/score-editor.js', 'src/gdrive.js', 'src/app.js'], 'app classic scripts keep the required order');
   assert.ok(scriptTags.every(src => src.endsWith('?v=cap-1')), 'all app scripts use the shared revision');
@@ -3282,6 +3331,17 @@ async function main() {
         enumerateDevices:function(){ audit.devices++; save(); throw new Error('Unexpected enumerateDevices call'); },
         addEventListener:function(){}, removeEventListener:function(){}
       }; }});
+      // testNativeBackButton 이 켠 동안만 Capacitor 네이티브 플랫폼을 흉내 낸다
+      try {
+        if(sessionStorage.getItem('gs.test.fakeNative')==='1'){
+          var nativeAudit={ listeners:[], exits:0 };
+          window.__gsNative=nativeAudit;
+          window.Capacitor={ isNativePlatform:function(){ return true; }, Plugins:{ App:{
+            addListener:function(event,cb){ nativeAudit.listeners.push({ event:event, cb:cb }); return { remove:function(){} }; },
+            exitApp:function(){ nativeAudit.exits++; }
+          } } };
+        }
+      } catch(_){}
       if(window.AudioWorklet && AudioWorklet.prototype && typeof AudioWorklet.prototype.addModule==='function'){
         var original=AudioWorklet.prototype.addModule;
         Object.defineProperty(AudioWorklet.prototype,'addModule',{ configurable:true, value:function(){ audit.worklet++; save(); return original.apply(this,arguments); } });
@@ -3797,6 +3857,7 @@ async function main() {
     await testMeasureWidth(cdp, httpPort);
     await testTempoRamp(cdp, httpPort);
     await testSubdivisionCursor(cdp, httpPort);
+    await testNativeBackButton(cdp, httpPort);
 
     process.stdout.write('Result: browser practice smoke passed (boot, scores, edit UI, image library, Web Audio, staff/TAB views, 0 console errors)\n');
   });
