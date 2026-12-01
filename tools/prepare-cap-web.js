@@ -17,7 +17,6 @@ var ROOT_FILES = [
 var ASSET_DIRS = [
   'src',
   path.join('vendor', 'alphatab', 'dist'),
-  path.join('vendor', 'musescore-general'),
 ];
 
 var REQUIRED_OUTPUTS = [

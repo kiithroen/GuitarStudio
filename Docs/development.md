@@ -37,7 +37,6 @@ alphaTab 보기 창은 `app.js` 없이 따로 스크립트를 부른다. 구성�
 | `src/score-to-alphatex.js` | 텍스트 악보 → alphaTex 변환기(`GuitarAlphaTex`). `GuitarStaffLayout.layoutScore` 결과만 쓴다 |
 | `alphatab.html`, `src/alphatab-view.js` | 새 탭 alphaTab 보기 창. `gs.alphaTab.view`를 읽어(곡에 원본 `alphaTex`가 있으면 그대로, 없으면 변환해) 플레이어를 띄운다. 불러오는 스크립트는 notation·rhythm·parser·staff-layout·score-to-alphatex·vendor alphaTab 순이다 |
 | `vendor/alphatab/` | alphaTab 1.8.4(MPL-2.0) 배포본. 고치지 않는다. 앱 기본 화면은 불러오지 않고 보기 창에서만 쓴다 |
-| `vendor/musescore-general/` | MuseScore_General 사운드폰트(`.sf3`, MIT, 약 38MB) 받은 그대로. 보기 창이 처음 재생할 때만 불러온다. 출처와 해시는 [alphaTab 보기](alphatab.md) |
 | `tools/score-to-alphatex.js` | 시트 한 행 TSV·내장곡 → alphaTex 명령줄 도구(`GuitarAlphaTex.toAlphaTex`만 쓴다). 사용법은 [alphaTab 보기](alphatab.md#명령줄-도구) |
 | `tools/alphatab-to-score.js` | alphaTex·Guitar Pro·MusicXML → 시트 한 행 TSV 명령줄 도구(vendor alphaTab을 Node에서 `require`). 가져오기 규칙과 한계는 [alphaTab 보기](alphatab.md#명령줄-도구) |
 | `tools/build-scores.js` | 폴더의 `.tex` 원본 → 시트용 6열 TSV(`곡.tsv`) 도구. 같은 이름의 `.tex`가 없는 Guitar Pro 파일은 먼저 `.tex`로 만든다. 흐름은 [alphaTab 보기](alphatab.md#원본은-alphatex) |
@@ -49,7 +48,7 @@ alphaTab 보기 창은 `app.js` 없이 따로 스크립트를 부른다. 구성�
 
 `capacitor.config.json`(`io.guitarstudio.app`, `webDir: "www"`)과 `android/` 네이티브 래퍼로 Android 앱을 빌드한다.
 
-- `tools/prepare-cap-web.js`: 번들러 없이 `index.html`, `score-input.html`, `alphatab.html`, `songs.json`, `src/`, `vendor/alphatab/dist/`, `vendor/musescore-general/`만 `www/`에 복사한다.
+- `tools/prepare-cap-web.js`: 번들러 없이 `index.html`, `score-input.html`, `alphatab.html`, `songs.json`, `src/`, `vendor/alphatab/dist/`만 `www/`에 복사한다.
 - `npm run android:sync`: `www/`를 갱신하고 `npx cap sync android`를 실행한다.
 - 네이티브 동작: 백업 내보내기는 캐시에 파일을 써서 공유 창으로 넘기고, 공유 창을 닫은 것은 오류로 보지 않는다. alphaTab 보기는 새 창 대신 같은 창으로 연다.
 - 하드웨어 뒤로가기: 연습 화면은 Esc와 같은 순서로 팝업, 집중연습뷰를 닫고, 닫을 것이 없으면 앱을 닫는다. 하위 화면(alphaTab 보기·악보 입력)은 앞 기록이 있으면 `history.back()`, 없으면 `location.replace`로 연습 화면에 돌아간다(`GuitarNative.returnToPage`). 연습 화면에서 `history.back()`을 쓰면 다녀온 하위 화면으로 되돌아가 앱을 닫을 수 없다.

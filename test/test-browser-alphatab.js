@@ -16,6 +16,10 @@ const {
 // alphaTab 보기 창: 연습 화면 단추가 곡을 넘기고, 넘긴 곡을 alphatab.html이 alphaTab으로 그린다.
 // 보기 창의 BPM 슬라이더 범위 상수는 소스에서 읽는다(숫자를 테스트에 옮겨 적지 않는다).
 const alphaTabViewSource = fs.readFileSync(path.join(root, 'src', 'alphatab-view.js'), 'utf8');
+// 사운드폰트 경로·불러오는 중 문구·재생 악기는 보기 창 소스에서 읽는다
+const SOUND_FONT_PATH = alphaTabViewSource.match(/var ASSET_ROOT = '([^']+)';/)[1] + alphaTabViewSource.match(/var SOUND_FONT_URL = ASSET_ROOT \+ '([^']+)';/)[1];
+const SOUND_LOADING_TEXT = alphaTabViewSource.match(/var SOUND_LOADING_TEXT = '([^']+)';/)[1];
+const PLAYBACK_PROGRAM = alphaTabViewSource.match(/var PLAYBACK_PROGRAM = (\d+);/)[1];
 const BPM_RATIO_MIN = Number(alphaTabViewSource.match(/var BPM_RATIO_MIN = ([0-9.]+);/)[1]);
 const BPM_RATIO_MAX = Number(alphaTabViewSource.match(/var BPM_RATIO_MAX = ([0-9.]+);/)[1]);
 function expectedBpmSlider(base, practiceBpm) {
@@ -42,8 +46,8 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
   }
   const setKey = value => client.evaluate(`localStorage.setItem(${JSON.stringify(VIEW_KEY)}, ${JSON.stringify(typeof value === 'string' ? value : JSON.stringify(value))}); true`);
   const readStatus = () => client.evaluate(`({ state: document.body.getAttribute('data-at-state'), text: document.getElementById('atStatus').textContent, title: document.getElementById('atTitle').textContent })`);
-  const soundFontHits = () => servedPaths.filter(p => p === '/vendor/musescore-general/MuseScore_General.sf3').length;
-  const SOUND_LOADING = '소리를 불러오는 중입니다(약 38MB, 처음 한 번만)';
+  const soundFontHits = () => servedPaths.filter(p => p === '/' + SOUND_FONT_PATH).length;
+  const SOUND_LOADING = SOUND_LOADING_TEXT;
 
   // 1. 연습 화면 단추: 구조화 곡에서만 보이고, 누르면 지금 곡을 넘기고 새 탭을 연다
   await navigate(practiceUrl, practiceReady);
@@ -161,7 +165,10 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
   assert.equal(drawn.views, '오선+타브,타브,오선');
   assert.equal(await client.evaluate(`document.body.getAttribute('data-at-sound')`), 'idle', 'the sound font is not requested when the view opens');
   const programs = await client.evaluate(`document.getElementById('atHost').getAttribute('data-programs')`);
-  assert.ok(programs && programs.split(',').every(program => program === '24'), 'every track plays as the nylon guitar (GM program 24): ' + programs);
+  assert.ok(programs && programs.split(',').every(program => program === PLAYBACK_PROGRAM), 'every track plays as PLAYBACK_PROGRAM (GM ' + PLAYBACK_PROGRAM + '): ' + programs);
+  // 재생 때 트랙 악기를 덮는 박의 악기 자동화(alphaTab 이 첫 박에 넣는다)도 같은 악기다
+  const programChanges = await client.evaluate(`document.getElementById('atHost').getAttribute('data-program-changes')`);
+  assert.ok(programChanges && programChanges.split(',').every(program => program === PLAYBACK_PROGRAM), 'every instrument automation plays PLAYBACK_PROGRAM: ' + programChanges);
   // 오선과 타브가 같이 그려진다: 타브 글자(TAB 자리표)와 오선 음자리표 글리프
   const lightColors = await client.evaluate(`(function(){
     var fg = getComputedStyle(document.documentElement).getPropertyValue('--fg').trim().toUpperCase();
@@ -225,14 +232,14 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
   const errorsBeforeFailure = client.consoleErrors.length;
   await client.evaluate(`(function(){
     var open = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(method, url){ return open.apply(this, [method, String(url).replace('MuseScore_General.sf3', 'missing-sound.sf3')].concat(Array.prototype.slice.call(arguments, 2))); };
+    XMLHttpRequest.prototype.open = function(method, url){ return open.apply(this, [method, String(url).replace(${JSON.stringify(path.posix.basename(SOUND_FONT_PATH))}, 'missing-sound.sf2')].concat(Array.prototype.slice.call(arguments, 2))); };
     document.getElementById('atPlayBtn').click();
     return true;
   })()`, { userGesture: true });
   await waitForCondition(client, `document.body.getAttribute('data-at-sound') === 'failed'`, 30000);
   const failedSound = await client.evaluate(`({ disabled: document.getElementById('atPlayBtn').disabled, text: document.getElementById('atStatus').textContent, state: document.body.getAttribute('data-at-state') })`);
   assert.deepEqual(failedSound, { disabled: false, text: '소리를 불러오지 못했습니다. 네트워크를 확인하세요.', state: 'error' }, 'a failed sound font load is reported and the play button is usable again');
-  assert.equal(servedPaths.filter(p => p === '/vendor/musescore-general/missing-sound.sf3').length, 1, 'the failed request went to the replaced address');
+  assert.equal(servedPaths.filter(p => p === '/' + path.posix.dirname(SOUND_FONT_PATH) + '/missing-sound.sf2').length, 1, 'the failed request went to the replaced address');
   assert.equal(soundFontHits(), 1, 'the failed attempt did not request the real sound font again');
   // alphaTab 이 읽지 못한 사운드폰트를 콘솔 오류로 남기는 것은 이 시험이 일부러 부른 것이다. 다른 오류는 남겨 아래 검사가 잡게 한다.
   const expectedErrors = client.consoleErrors.splice(errorsBeforeFailure);
@@ -981,7 +988,7 @@ async function testAlphaTexSongs(client, httpPort) {
     await waitForCondition(client, ready, timeoutMs || 8000);
   }
   const setKey = value => client.evaluate(`localStorage.setItem(${JSON.stringify(VIEW_KEY)}, ${JSON.stringify(JSON.stringify(value))}); true`);
-  const viewState = () => client.evaluate(`({ state: document.body.getAttribute('data-at-state'), status: document.getElementById('atStatus').textContent, programs: document.getElementById('atHost').getAttribute('data-programs'),
+  const viewState = () => client.evaluate(`({ state: document.body.getAttribute('data-at-state'), status: document.getElementById('atStatus').textContent, programs: document.getElementById('atHost').getAttribute('data-programs'), programChanges: document.getElementById('atHost').getAttribute('data-program-changes'),
     label: document.getElementById('atSource').textContent, labelHidden: document.getElementById('atSource').hidden, source: document.getElementById('atSource').getAttribute('data-source'),
     bars: document.getElementById('atHost').getAttribute('data-bars') })`);
 
@@ -1189,7 +1196,8 @@ async function testAlphaTexSongs(client, httpPort) {
   assert.equal(view.labelHidden, false);
   assert.equal(view.bars, '3', 'the view drew the alphaTex itself (3 bars), not the 2-bar score of the song');
   assert.equal(view.status, '', 'no status line text when everything went well');
-  assert.equal(view.programs, '24', 'the original alphaTex plays as the nylon guitar (GM program 24)');
+  assert.equal(view.programs, PLAYBACK_PROGRAM, 'the original alphaTex plays as PLAYBACK_PROGRAM');
+  assert.ok(view.programChanges && view.programChanges.split(',').every(program => program === PLAYBACK_PROGRAM), 'the original alphaTex instrument automations play PLAYBACK_PROGRAM: ' + view.programChanges);
 
   // 8. 사본(alphaTex 없음)은 우리 악보에서 만든 미리보기
   await setKey(copyPayload);
@@ -1199,7 +1207,8 @@ async function testAlphaTexSongs(client, httpPort) {
   assert.equal(view.label, '우리 악보에서 만든 미리보기');
   assert.equal(view.source, 'converted');
   assert.equal(view.bars, String(editedLines.length));
-  assert.equal(view.programs, '24', 'the converted preview plays as the nylon guitar (GM program 24)');
+  assert.equal(view.programs, PLAYBACK_PROGRAM, 'the converted preview plays as PLAYBACK_PROGRAM');
+  assert.ok(view.programChanges && view.programChanges.split(',').every(program => program === PLAYBACK_PROGRAM), 'the converted preview instrument automations play PLAYBACK_PROGRAM: ' + view.programChanges);
 
   // 9. 원본이 alphaTab 오류면 상태 줄에 알리고 변환 미리보기로 대신 그린다
   await setKey(Object.assign({}, original, { alphaTex: BROKEN_TEX }));

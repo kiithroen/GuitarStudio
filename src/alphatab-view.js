@@ -3,10 +3,10 @@
   // alphaTab 보기 창(alphatab.html). 연습 화면이 localStorage에 넣은 곡을 alphaTex로 바꿔 alphaTab 플레이어로 띄운다. 규칙은 Docs/alphatab.md.
   var STORAGE_KEY = 'gs.alphaTab.view';
   var ASSET_ROOT = 'vendor/alphatab/dist/';
-  var SOUND_FONT_URL = 'vendor/musescore-general/MuseScore_General.sf3'; // 약 38MB라 창을 열 때가 아니라 처음 재생할 때 불러온다
-  var SOUND_LOADING_TEXT = '소리를 불러오는 중입니다(약 38MB, 처음 한 번만)';
+  var SOUND_FONT_URL = ASSET_ROOT + 'soundfont/sonivox.sf2'; // alphaTab 기본 사운드폰트(약 1.3MB). 창을 열 때가 아니라 처음 재생할 때 불러온다
+  var SOUND_LOADING_TEXT = '소리를 불러오는 중입니다(처음 한 번만)';
   var SOUND_FAILED_TEXT = '소리를 불러오지 못했습니다. 네트워크를 확인하세요.';
-  var PLAYBACK_PROGRAM = 24; // General MIDI Acoustic Guitar (nylon). 악보에 적힌 악기와 상관없이 모든 트랙을 이 소리로 재생한다
+  var PLAYBACK_PROGRAM = 0; // General MIDI Acoustic Grand Piano. sonivox 에서 기타 음역의 샘플이 가장 촘촘해 음높이가 또렷하다. 악보에 적힌 악기와 상관없이 모든 트랙을 이 소리로 재생한다
   var BPM_RATIO_MIN = 0.25; // BPM 슬라이더 범위: 곡 BPM 의 이 배수(올림)부터
   var BPM_RATIO_MAX = 1.5; // 이 배수(내림)까지
   var PREFS_KEY = 'gs.alphaTab.prefs'; // 보기 창만의 소리 설정. 연습 화면의 gs.state 는 읽지도 쓰지도 않는다
@@ -14,8 +14,8 @@
   var GUITAR_VOLUME_MAX = 1; // 연주음 슬라이더 최대(100%)
   var SCROLL_MARGIN = 8; // 자동 스크롤 때 지금 줄의 맨 위와 머리 막대 아랫단 사이 여유(px)
   var NARROW_SCALE = 0.7; // 폰 폭(500px 미만)에서는 악보 제목 줄까지 한 화면에 들어오게 줄여 그린다
-  var METRONOME_BASE_VOLUME = 0.40; // 클릭음 100% 일 때 alphaTab 클릭 음량(배율). 연습 화면 클릭과 같은 크기로 잰 값. 근거는 Docs/alphatab.md
-  var PLAYBACK_MASTER_VOLUME = 5.61; // 연습 화면 합성음과 비슷한 크기로 맞춘 alphaTab 마스터 음량(배율). 넘치는 피크는 routeOutputThroughLimiter 의 리미터가 누른다. 근거는 Docs/alphatab.md
+  var METRONOME_BASE_VOLUME = 1.12; // 클릭음 100% 일 때 alphaTab 클릭 음량(배율). 연습 화면 클릭과 같은 크기로 잰 값. 근거는 Docs/alphatab.md
+  var PLAYBACK_MASTER_VOLUME = 0.75; // 연습 화면 합성음과 비슷한 크기로 맞춘 alphaTab 마스터 음량(배율). 넘치는 피크는 routeOutputThroughLimiter 의 리미터가 누른다. 근거는 Docs/alphatab.md
   var TWO_PAGE_PADDING = [12, 8]; // 두 쪽 보기의 alphaTab 안쪽 여백(display.padding, [좌우, 위아래]). 한 쪽 보기는 alphaTab 기본값
   var TWO_PAGE_MIN_SCALE = 0.5; // 두 쪽 보기 배율의 아래 끝(축소 단추와, 줄 하나가 쪽 창보다 높을 때 줄여 그리는 배율 모두)
   var TWO_PAGE_DEFAULT_SCALE = 1; // 두 쪽 보기의 처음 배율(한 쪽 보기와 같다). 크기는 −·+ 로 맞춘다
@@ -227,8 +227,34 @@
     return score;
   }
 
-  function useNylonGuitar(score){
+  // 박마다 붙은 악기 자동화(재생 때 그 박부터 트랙 악기를 바꾼다)를 하나씩 넘긴다
+  function forEachInstrumentAutomation(score, fn){
+    var instrument = alphaTab.model.AutomationType.Instrument;
+    score.tracks.forEach(function(track){
+      track.staves.forEach(function(staff){
+        staff.bars.forEach(function(bar){
+          bar.voices.forEach(function(voice){
+            voice.beats.forEach(function(beat){
+              beat.automations.forEach(function(automation){ if (automation.type === instrument) fn(automation); });
+            });
+          });
+        });
+      });
+    });
+  }
+
+  // 모든 트랙을 PLAYBACK_PROGRAM 으로 재생한다. alphaTab 은 악보를 읽을 때(finish) 첫 박에 그때의 악기로 악기 자동화를 넣고
+  // 재생 때 그 자동화가 트랙 악기를 덮으므로, playbackInfo 와 함께 박의 악기 자동화도 바꾼다.
+  function usePlaybackProgram(score){
     score.tracks.forEach(function(track){ track.playbackInfo.program = PLAYBACK_PROGRAM; });
+    forEachInstrumentAutomation(score, function(automation){ automation.value = PLAYBACK_PROGRAM; });
+  }
+
+  // 재생 때 실제로 악기를 바꾸는 박의 악기 자동화 값들(시험용으로 #atHost 에 적는다)
+  function instrumentAutomationValues(score){
+    var values = [];
+    forEachInstrumentAutomation(score, function(automation){ values.push(automation.value); });
+    return values;
   }
 
   function profileFor(value){
@@ -278,7 +304,7 @@
       setSource('converted');
     }
 
-    useNylonGuitar(score);
+    usePlaybackProgram(score);
     var oneTuning = score.stylesheet.globalDisplayTuning;
 
     var assetBase = new URL(ASSET_ROOT, location.href).href;
@@ -814,6 +840,7 @@
       if (api.player) api.player.ready.on(function(){ workerReady = true; applySound(); refreshReady(); });
       applySound();
       els.host.setAttribute('data-programs', api.score.tracks.map(function(track){ return track.playbackInfo.program; }).join(','));
+      els.host.setAttribute('data-program-changes', instrumentAutomationValues(api.score).join(','));
     } catch (error){
       fail('alphaTab이 악보를 열지 못했습니다: ' + (error && error.message ? error.message : error));
     }
