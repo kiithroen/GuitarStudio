@@ -5,8 +5,8 @@
   "scripts": {
     "web:prepare": "node tools/prepare-cap-web.js",
     "android:sync": "npm run web:prepare && npx cap sync android",
-    "android:apk": "npm run android:sync && cmd /c \"cd android && gradlew.bat assembleDebug\"",
-    "android:release": "npm run android:sync && cmd /c \"cd android && gradlew.bat assembleRelease bundleRelease\""
+    "android:apk": "npm run android:sync && cd android && .\\gradlew.bat assembleDebug",
+    "android:release": "npm run android:sync && cd android && .\\gradlew.bat assembleRelease bundleRelease"
   },
   "dependencies": {
     "@capacitor/app": "^8.0.0",

@@ -54,6 +54,7 @@ alphaTab 보기 창은 `app.js` 없이 따로 스크립트를 부른다. 구성�
 - 네이티브 동작: 백업 내보내기는 캐시에 파일을 써서 공유 창으로 넘기고, 공유 창을 닫은 것은 오류로 보지 않는다. alphaTab 보기는 새 창 대신 같은 창으로 연다.
 - 하드웨어 뒤로가기: 연습 화면은 Esc와 같은 순서로 팝업, 집중연습뷰를 닫고, 닫을 것이 없으면 앱을 닫는다. 하위 화면(alphaTab 보기·악보 입력)은 앞 기록이 있으면 `history.back()`, 없으면 `location.replace`로 연습 화면에 돌아간다(`GuitarNative.returnToPage`). 연습 화면에서 `history.back()`을 쓰면 다녀온 하위 화면으로 되돌아가 앱을 닫을 수 없다.
 - `npm run android:apk` / `npm run android:release`: Android Debug APK 또는 Release APK/AAB를 빌드한다. Gradle 래퍼(9.1.0)는 JDK 17 이상에서 실행되며 Android Studio에 들어 있는 JBR(JDK 25)로 빌드된다.
+- 릴리즈 서명: `android/keystore.properties`(`storeFile`·`storePassword`·`keyAlias`·`keyPassword`)가 있으면 Release APK/AAB를 그 키(`android/keystore/guitarstudio-release.jks`)로 서명하고, 없으면 서명하지 않는다. 두 파일은 git에 올리지 않으므로 따로 백업한다. 키를 잃으면 설치된 앱을 같은 키로 업데이트할 수 없다.
 
 ## 파싱과 재생 흐름
 
