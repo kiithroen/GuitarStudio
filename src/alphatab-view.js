@@ -229,58 +229,50 @@
     return score;
   }
 
-  // 박마다 붙은 악기 자동화(재생 때 그 박부터 트랙 악기를 바꾼다)를 하나씩 넘긴다
-  function forEachInstrumentAutomation(score, fn){
-    var instrument = alphaTab.model.AutomationType.Instrument;
-    score.tracks.forEach(function(track){
-      track.staves.forEach(function(staff){
-        staff.bars.forEach(function(bar){
-          bar.voices.forEach(function(voice){
-            voice.beats.forEach(function(beat){
-              beat.automations.forEach(function(automation){ if (automation.type === instrument) fn(automation); });
-            });
-          });
-        });
+  // 트랙의 모든 박을 차례로 넘긴다
+  function forEachBeat(track, fn){
+    track.staves.forEach(function(staff){
+      staff.bars.forEach(function(bar){
+        bar.voices.forEach(function(voice){ voice.beats.forEach(fn); });
       });
     });
   }
 
-  // 표기용 트랙 악기는 NOTATION_PROGRAM(기타)으로 두어 기타 운지(1~4, p·i·m·a)를 유지하고,
-  // 재생용 박의 악기 자동화(AutomationType.Instrument)만 PLAYBACK_PROGRAM 으로 바꾼다.
-  function usePlaybackProgram(score){
+  // 트랙의 박마다 붙은 악기 자동화(재생 때 그 박부터 트랙 악기를 바꾼다)를 하나씩 넘긴다
+  function forEachInstrumentAutomation(track, fn){
     var instrument = alphaTab.model.AutomationType.Instrument;
+    forEachBeat(track, function(beat){
+      beat.automations.forEach(function(automation){ if (automation.type === instrument) fn(automation); });
+    });
+  }
+
+  // 표기용 트랙 악기는 NOTATION_PROGRAM(기타)으로 두어 기타 운지(1~4, p·i·m·a)를 유지하고,
+  // 재생용 박의 악기 자동화(AutomationType.Instrument)만 PLAYBACK_PROGRAM 으로 바꾼다. 자동화가 없으면 첫 박에 넣는다.
+  function usePlaybackProgram(score){
     score.tracks.forEach(function(track){
       track.playbackInfo.program = NOTATION_PROGRAM;
       var hasInstrumentAutomation = false;
-      var firstBeat = null;
-      track.staves.forEach(function(staff){
-        staff.bars.forEach(function(bar){
-          bar.voices.forEach(function(voice){
-            voice.beats.forEach(function(beat){
-              if (!firstBeat) firstBeat = beat;
-              beat.automations.forEach(function(automation){
-                if (automation.type === instrument){
-                  automation.value = PLAYBACK_PROGRAM;
-                  hasInstrumentAutomation = true;
-                }
-              });
-            });
-          });
-        });
+      forEachInstrumentAutomation(track, function(automation){
+        automation.value = PLAYBACK_PROGRAM;
+        hasInstrumentAutomation = true;
       });
-      if (!hasInstrumentAutomation && firstBeat){
-        var auto = new alphaTab.model.Automation();
-        auto.type = instrument;
-        auto.value = PLAYBACK_PROGRAM;
-        firstBeat.automations.push(auto);
-      }
+      if (hasInstrumentAutomation) return;
+      var firstBeat = null;
+      forEachBeat(track, function(beat){ if (!firstBeat) firstBeat = beat; });
+      if (!firstBeat) return;
+      var auto = new alphaTab.model.Automation();
+      auto.type = alphaTab.model.AutomationType.Instrument;
+      auto.value = PLAYBACK_PROGRAM;
+      firstBeat.automations.push(auto);
     });
   }
 
   // 재생 때 실제로 악기를 바꾸는 박의 악기 자동화 값들(시험용으로 #atHost 에 적는다)
   function instrumentAutomationValues(score){
     var values = [];
-    forEachInstrumentAutomation(score, function(automation){ values.push(automation.value); });
+    score.tracks.forEach(function(track){
+      forEachInstrumentAutomation(track, function(automation){ values.push(automation.value); });
+    });
     return values;
   }
 
