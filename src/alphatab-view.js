@@ -53,6 +53,7 @@
   }
   routeOutputThroughLimiter();
   var els = {
+    back: byId('atBackBtn'),
     title: byId('atTitle'), play: byId('atPlayBtn'), rewind: byId('atRewindBtn'),
     bpm: byId('atBpmRange'), bpmValue: byId('atBpmValue'), view: byId('atViewSelect'), status: byId('atStatus'), host: byId('atHost'), source: byId('atSource'),
     loop: byId('atLoopToggle'), click: byId('atClickToggle'), clickVol: byId('atClickVolRange'), guitarVol: byId('atGuitarVolRange'), pages: byId('atPagesBtn'),
@@ -816,6 +817,14 @@
     } catch (error){
       fail('alphaTab이 악보를 열지 못했습니다: ' + (error && error.message ? error.message : error));
     }
+  }
+
+  if (window.GuitarNative && window.GuitarNative.isNativePlatform()){
+    if (els.back){
+      els.back.hidden = false;
+      els.back.addEventListener('click', function(){ location.href = 'index.html'; });
+    }
+    window.GuitarNative.initBackButton({ fallbackHref: 'index.html' });
   }
 
   start();

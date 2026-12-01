@@ -155,7 +155,7 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
   assert.equal(drawn.playEnabled && drawn.rewindEnabled, true, 'play and rewind are enabled once ready');
   assert.equal(drawn.playText, '재생');
   assert.equal(drawn.noSpeedSelect, true, 'the speed select is replaced by the BPM slider');
-  assert.equal(drawn.order, 'atPlayBtn,atRewindBtn,atBpmRange,atViewSelect,atPagesBtn,atZoomOutBtn,atZoomInBtn,atLoopToggle,atClickToggle,atClickVolRange,atGuitarVolRange', 'controls are in the order play, rewind, BPM, view, two pages, zoom out, zoom in, loop, click, click volume, guitar volume');
+  assert.equal(drawn.order, 'atBackBtn,atPlayBtn,atRewindBtn,atBpmRange,atViewSelect,atPagesBtn,atZoomOutBtn,atZoomInBtn,atLoopToggle,atClickToggle,atClickVolRange,atGuitarVolRange', 'controls are in the order back, play, rewind, BPM, view, two pages, zoom out, zoom in, loop, click, click volume, guitar volume');
   const butterflyExpected = expectedBpmSlider(handoff.stored.bpm, handoff.stored.practiceBpm);
   assert.deepEqual(drawn.bpm, { min: butterflyExpected.min, max: butterflyExpected.max, value: butterflyExpected.value, text: bpmText(butterflyExpected.value, handoff.stored.bpm), disabled: false, speed: butterflyExpected.value / handoff.stored.bpm }, 'the BPM slider starts at the practice BPM with the song-BPM ratio range');
   assert.equal(drawn.views, '오선+타브,타브,오선');

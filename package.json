@@ -1,0 +1,21 @@
+{
+  "name": "guitar-studio",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "web:prepare": "node tools/prepare-cap-web.js",
+    "android:sync": "npm run web:prepare && npx cap sync android",
+    "android:apk": "npm run android:sync && cmd /c \"cd android && gradlew.bat assembleDebug\"",
+    "android:release": "npm run android:sync && cmd /c \"cd android && gradlew.bat assembleRelease bundleRelease\""
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3"
+  }
+}

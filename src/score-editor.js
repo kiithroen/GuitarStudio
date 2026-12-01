@@ -156,7 +156,10 @@ var scoreEditorHooks = (function(){
     };
     if (hasAlphaTex(curSong) && !draft.dirty && !draft.temporary) payload.alphaTex = curSong.alphaTex;
     var ok = ls.set(ALPHATAB_VIEW_KEY, payload);
-    if (ok) window.open('alphatab.html', '_blank');
+    if (ok){
+      if (window.GuitarNative) window.GuitarNative.openAlphaTabPage('alphatab.html');
+      else window.open('alphatab.html', '_blank');
+    }
     else showStorageStatus('alphaTab 보기로 전달하지 못했습니다. 브라우저 저장소를 확인하세요.');
   }
 

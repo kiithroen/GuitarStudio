@@ -1,0 +1,12 @@
+{
+  "appId": "io.guitarstudio.app",
+  "appName": "Guitar Studio",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#121614",
+    "allowMixedContent": false
+  }
+}

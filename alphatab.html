@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#eceee9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
 <title>alphaTab 보기 · 기타 스튜디오</title>
-<link rel="stylesheet" href="src/base.css?v=at-limiter-1">
+<link rel="stylesheet" href="src/base.css?v=cap-1">
 <style>
 /* alphaTab 보기 창 전용. 색은 base.css 토큰만 쓴다. */
 .at-head{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -46,6 +46,7 @@ body[data-at-layout="two"] .at-source{display:none}
     <h1 class="at-title" id="atTitle">alphaTab 보기</h1>
     <span class="at-source" id="atSource" hidden></span>
     <div class="at-controls">
+      <button type="button" class="btn sm" id="atBackBtn" hidden title="연습 화면으로 돌아갑니다">연습으로</button>
       <button type="button" class="btn sm primary" id="atPlayBtn" disabled title="재생과 일시정지 (단축키: Space)">재생</button>
       <button type="button" class="btn sm" id="atRewindBtn" disabled title="처음 위치로 돌아갑니다">처음으로</button>
       <label class="at-field" for="atBpmRange" title="연습 화면과 같은 BPM(분당 칸 수)입니다. 곡 BPM에 대한 비율로 재생 속도를 바꿉니다">BPM
@@ -82,14 +83,15 @@ body[data-at-layout="two"] .at-source{display:none}
   </header>
   <main class="at-host" id="atHost" aria-label="alphaTab 악보"></main>
 </div>
-<script src="src/storage.js?v=at-limiter-1"></script>
-<script src="src/app-state.js?v=at-limiter-1"></script>
-<script src="src/notation.js?v=at-limiter-1"></script>
-<script src="src/rhythm.js?v=at-limiter-1"></script>
-<script src="src/parser.js?v=at-limiter-1"></script>
-<script src="src/staff-layout.js?v=at-limiter-1"></script>
-<script src="src/score-to-alphatex.js?v=at-limiter-1"></script>
-<script src="vendor/alphatab/dist/alphaTab.min.js?v=at-limiter-1"></script>
-<script src="src/alphatab-view.js?v=at-limiter-1"></script>
+<script src="src/storage.js?v=cap-1"></script>
+<script src="src/app-state.js?v=cap-1"></script>
+<script src="src/native-bridge.js?v=cap-1"></script>
+<script src="src/notation.js?v=cap-1"></script>
+<script src="src/rhythm.js?v=cap-1"></script>
+<script src="src/parser.js?v=cap-1"></script>
+<script src="src/staff-layout.js?v=cap-1"></script>
+<script src="src/score-to-alphatex.js?v=cap-1"></script>
+<script src="vendor/alphatab/dist/alphaTab.min.js?v=cap-1"></script>
+<script src="src/alphatab-view.js?v=cap-1"></script>
 </body>
 </html>

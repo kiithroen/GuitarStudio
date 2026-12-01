@@ -2275,6 +2275,9 @@
     if (ui.inputMode === 'text') enterTextMode(false);
     if (loaded.notice) setStatus(loaded.notice);
     openFromPractice();
+    if (window.GuitarNative){
+      window.GuitarNative.initBackButton({ fallbackHref: 'index.html' });
+    }
   }
 
   init();

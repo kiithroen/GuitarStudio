@@ -10,6 +10,7 @@
 |---|---|
 | `src/storage.js` | DOM과 분리된 IndexedDB 저장소 |
 | `src/app-state.js` | 앱 설정 상태(`appState`)와 오디오 런타임 전역. 악보 입력 화면도 같이 부른다 |
+| `src/native-bridge.js` | Capacitor 네이티브 분기(백업 공유, alphaTab 같은 창 이동, 하드웨어 뒤로가기) |
 | `src/notation.js` | 입력 줄 토큰화, 마디 메모·가사·코드 머리표, 직렬화와 구조 검증 |
 | `src/rhythm.js` | 칸 길이와 쉼·유지 체인 분석 |
 | `src/parser.js` | `parseScore`, 음·화음·운지 파싱, 카포와 실음 계산 |
@@ -43,6 +44,14 @@ alphaTab 보기 창은 `app.js` 없이 따로 스크립트를 부른다. 구성�
 | `tools/gp-to-alphatex.js` | Guitar Pro 파일의 기타 트랙 하나 → alphaTex 원본(`.tex`) 명령줄 도구(읽기·트랙 고르기는 `alphatab-to-score.js`의 것을 쓴다). 흐름은 [alphaTab 보기](alphatab.md#원본은-alphatex) |
 
 악보 입력 화면 `score-input.html`은 `app.js` 없이 따로 스크립트를 부른다. 구성과 규칙은 [악보 입력](tab-input.md)에 있다. 두 화면이 같이 쓰는 색 토큰과 기본 컨트롤 스타일(`:root`, `.btn`, `.panel`, `.badge` 등)은 `src/base.css`에 두고 `index.html`은 `<style>` 앞에서 불러 캐스케이드 순서를 지킨다. 설정 상태와 오디오 런타임 전역, 마스터 리미터(`createMasterLimiter`, alphaTab 보기 창도 쓴다)는 `src/app-state.js`에서 같이 불러온다.
+
+## Capacitor Android
+
+`capacitor.config.json`(`io.guitarstudio.app`, `webDir: "www"`)과 `android/` 네이티브 래퍼로 Android 앱을 빌드한다.
+
+- `tools/prepare-cap-web.js`: 번들러 없이 `index.html`, `score-input.html`, `alphatab.html`, `songs.json`, `src/`, `vendor/alphatab/dist/`, `vendor/musescore-general/`만 `www/`에 복사한다.
+- `npm run android:sync`: `www/`를 갱신하고 `npx cap sync android`를 실행한다.
+- `npm run android:apk` / `npm run android:release`: Android Debug APK 또는 Release APK/AAB를 빌드한다. Gradle 8.14.3 실행에는 JDK 21이 필요하다.
 
 ## 파싱과 재생 흐름
 
@@ -120,6 +129,7 @@ node test/test-guide.js
 node test/test-storage.js
 node test/test-sheets.js
 node test/test-sheet-import-script.js
+node test/test-native-bridge.js
 node test/test-app-smoke.js
 node test/test-browser-smoke.js
 node test/test-browser-input.js

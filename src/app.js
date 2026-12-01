@@ -2940,12 +2940,18 @@
     $('#exportJsonBtn').addEventListener('click', async function(){
       try {
         var payload = await buildBackupPayload();
-        var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'guitar-studio-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-        a.click();
-        URL.revokeObjectURL(a.href);
+        var filename = 'guitar-studio-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        var jsonText = JSON.stringify(payload);
+        if (window.GuitarNative){
+          await window.GuitarNative.exportJsonFile(filename, jsonText);
+        } else {
+          var blob = new Blob([jsonText], { type: 'application/json' });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        }
       } catch (error){
         reportStorageError(error);
       }
@@ -3108,6 +3114,16 @@
   buildFretboard();
   setCompactPractice(false);
   syncNotationModeUI();
+  if (window.GuitarNative){
+    window.GuitarNative.initBackButton({
+      onBack: function(){
+        var openModal = document.querySelector('.modal.open');
+        if (!openModal) return false;
+        openModal.classList.remove('open');
+        return true;
+      }
+    });
+  }
   Promise.all([
     loadExternalSongsJson(),
     dbGetImageSongs().catch(function(error){ reportStorageError(error); return []; })
