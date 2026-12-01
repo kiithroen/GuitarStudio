@@ -13,7 +13,8 @@
   var CLICK_VOLUME_MAX = 2; // 클릭음 슬라이더 최대(200%). 연습 화면과 같다
   var GUITAR_VOLUME_MAX = 1; // 연주음 슬라이더 최대(100%)
   var SCROLL_MARGIN = 8; // 자동 스크롤 때 지금 줄의 맨 위와 머리 막대 아랫단 사이 여유(px)
-  var NARROW_SCALE = 0.7; // 폰 폭(500px 미만)에서는 악보 제목 줄까지 한 화면에 들어오게 줄여 그린다
+  var NARROW_WIDTH = 500; // 이 폭(px) 미만이면 폰 화면으로 본다
+  var NARROW_SCALE = 0.7; // 폰 화면에서는 악보를 이 배율로 줄여 그린다
   var METRONOME_BASE_VOLUME = 1.12; // 클릭음 100% 일 때 alphaTab 클릭 음량(배율). 연습 화면 클릭과 같은 크기로 잰 값. 근거는 Docs/alphatab.md
   var PLAYBACK_MASTER_VOLUME = 0.75; // 연습 화면 합성음과 비슷한 크기로 맞춘 alphaTab 마스터 음량(배율). 넘치는 피크는 routeOutputThroughLimiter 의 리미터가 누른다. 근거는 Docs/alphatab.md
   var TWO_PAGE_PADDING = [12, 8]; // 두 쪽 보기의 alphaTab 안쪽 여백(display.padding, [좌우, 위아래]). 한 쪽 보기는 alphaTab 기본값
@@ -24,7 +25,7 @@
   var SWIPE_MIN_DISTANCE = 48; // 터치로 쪽을 넘기는 가로 밀기의 최소 거리(px)
   var WHEEL_COOLDOWN_MS = 250; // 마우스 휠 쪽 넘김 연속 입력 방지 간격(ms)
   var WHEEL_MIN_DELTA = 20; // 쪽 넘김으로 인정하는 최소 휠 변화량
-  var TWO_PAGE_HIDDEN_ELEMENTS = ['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic', 'ScoreWordsAndMusic', 'ScoreCopyright']; // 두 쪽 보기에서 숨기는 악보 머리 글(alphaTab.NotationElement 이름). 곡 제목은 머리 막대에 있다. 조율 글은 applyTuningDisplay 가 숨긴다
+  var SCORE_HEADER_ELEMENTS = ['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic', 'ScoreWordsAndMusic', 'ScoreCopyright']; // 두 쪽 보기와 좁은 화면(NARROW_WIDTH 미만)에서 숨기는 악보 머리 글(alphaTab.NotationElement 이름). 곡 제목은 머리 막대에 있다. 조율 글은 applyTuningDisplay 가 숨긴다
 
   function byId(id){ return document.getElementById(id); }
 
@@ -309,7 +310,8 @@
 
     var assetBase = new URL(ASSET_ROOT, location.href).href;
     var soundFontUrl = new URL(SOUND_FONT_URL, location.href).href;
-    var baseScale = window.innerWidth < 500 ? NARROW_SCALE : 1;
+    var narrow = window.innerWidth < NARROW_WIDTH; // 배율처럼 불러올 때만 정한다
+    var baseScale = narrow ? NARROW_SCALE : 1;
     // 왼쪽(플레이어)과 오른쪽(두 쪽 보기) 인스턴스가 같은 폭·같은 표시 설정으로 그리도록 설정은 이 함수 하나에서 만든다.
     function baseSettings(){
       return {
@@ -336,6 +338,7 @@
     function applyTuningDisplay(isTwo){ score.stylesheet.globalDisplayTuning = isTwo ? false : oneTuning; }
     var onePagePadding = api.settings.display.padding.slice();
     var onePageLazy = api.settings.core.enableLazyLoading;
+    if (narrow) applyModeSettings(api, false);
     api.customScrollHandler = createScrollHandler(api, document.querySelector('.at-head'));
 
     // 두 쪽 보기(가로 화면). 규칙은 Docs/alphatab.md 의 두 쪽 보기 절.
@@ -349,9 +352,10 @@
       inst.settings.core.enableLazyLoading = isTwo ? false : onePageLazy;
       inst.settings.display.padding = (isTwo ? TWO_PAGE_PADDING : onePagePadding).slice();
       inst.settings.display.scale = isTwo ? pageScale : baseScale;
-      TWO_PAGE_HIDDEN_ELEMENTS.forEach(function(name){
+      // 폰 화면에서는 긴 제목이 오른쪽으로 잘리므로 한 쪽 보기에서도 숨긴다
+      SCORE_HEADER_ELEMENTS.forEach(function(name){
         var key = alphaTab.NotationElement[name];
-        if (isTwo) inst.settings.notation.elements.set(key, false);
+        if (isTwo || narrow) inst.settings.notation.elements.set(key, false);
         else inst.settings.notation.elements.delete(key);
       });
       inst.updateSettings();

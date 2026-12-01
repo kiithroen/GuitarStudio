@@ -248,7 +248,10 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
   // 폭 900 다크와 375에서 가로로 넘치지 않는다
   const screenshotDir = path.join(root, 'test-artifacts');
   fs.mkdirSync(screenshotDir, { recursive: true });
-  const overflowProbe = `(function(){ var head = document.querySelector('.at-head').getBoundingClientRect(); return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, headRight: head.right, width: innerWidth }; })()`;
+  // alphaTab 이 SVG 로 그린 글자(악보 머리 제목, 마디 메모 등)도 악보 칸 밖으로 잘리지 않는다
+  const overflowProbe = `(function(){ var head = document.querySelector('.at-head').getBoundingClientRect(); var host = document.getElementById('atHost').getBoundingClientRect();
+    var clipped = Array.prototype.filter.call(document.querySelectorAll('#atHost svg text'), function(t){ var r = t.getBoundingClientRect(); return r.width > 0 && (r.right > host.right + 1 || r.left < host.left - 1); }).map(function(t){ return t.textContent; });
+    return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, headRight: head.right, width: innerWidth, svgTexts: document.querySelectorAll('#atHost svg text').length, clipped: clipped }; })()`;
   async function capture(name, width, height, mobile) {
     await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
     await navigate(viewUrl, viewSettled, 45000); // 화면 폭에 맞는 배율은 불러올 때 정한다
@@ -259,6 +262,8 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
     const probe = await client.evaluate(overflowProbe);
     assert.ok(probe.scroll <= probe.client + 1, width + 'px alphaTab page has no horizontal overflow (' + probe.scroll + ' > ' + probe.client + ')');
     assert.ok(probe.headRight <= probe.width + 1, width + 'px alphaTab head stays inside the viewport');
+    assert.ok(probe.svgTexts > 0, width + 'px alphaTab drew SVG text to check');
+    assert.deepEqual(probe.clipped, [], width + 'px alphaTab SVG text stays inside the score area');
     const shot = await client.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
     const target = path.join(screenshotDir, name);
     fs.writeFileSync(target, Buffer.from(shot.data, 'base64'));
