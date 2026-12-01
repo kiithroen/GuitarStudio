@@ -20,6 +20,7 @@ const alphaTabViewSource = fs.readFileSync(path.join(root, 'src', 'alphatab-view
 const SOUND_FONT_PATH = alphaTabViewSource.match(/var ASSET_ROOT = '([^']+)';/)[1] + alphaTabViewSource.match(/var SOUND_FONT_URL = ASSET_ROOT \+ '([^']+)';/)[1];
 const SOUND_LOADING_TEXT = alphaTabViewSource.match(/var SOUND_LOADING_TEXT = '([^']+)';/)[1];
 const PLAYBACK_PROGRAM = alphaTabViewSource.match(/var PLAYBACK_PROGRAM = (\d+);/)[1];
+const NOTATION_PROGRAM = alphaTabViewSource.match(/var NOTATION_PROGRAM = (\d+);/)[1];
 const BPM_RATIO_MIN = Number(alphaTabViewSource.match(/var BPM_RATIO_MIN = ([0-9.]+);/)[1]);
 const BPM_RATIO_MAX = Number(alphaTabViewSource.match(/var BPM_RATIO_MAX = ([0-9.]+);/)[1]);
 function expectedBpmSlider(base, practiceBpm) {
@@ -165,10 +166,16 @@ async function testAlphaTabView(client, httpPort, servedPaths) {
   assert.equal(drawn.views, '오선+타브,타브,오선');
   assert.equal(await client.evaluate(`document.body.getAttribute('data-at-sound')`), 'idle', 'the sound font is not requested when the view opens');
   const programs = await client.evaluate(`document.getElementById('atHost').getAttribute('data-programs')`);
-  assert.ok(programs && programs.split(',').every(program => program === PLAYBACK_PROGRAM), 'every track plays as PLAYBACK_PROGRAM (GM ' + PLAYBACK_PROGRAM + '): ' + programs);
-  // 재생 때 트랙 악기를 덮는 박의 악기 자동화(alphaTab 이 첫 박에 넣는다)도 같은 악기다
+  assert.ok(programs && programs.split(',').every(program => program === NOTATION_PROGRAM), 'every track notation program is NOTATION_PROGRAM (GM ' + NOTATION_PROGRAM + '): ' + programs);
+  // 재생 때 트랙 악기를 덮는 박의 악기 자동화(alphaTab 이 첫 박에 넣는다)는 PLAYBACK_PROGRAM 이다
   const programChanges = await client.evaluate(`document.getElementById('atHost').getAttribute('data-program-changes')`);
   assert.ok(programChanges && programChanges.split(',').every(program => program === PLAYBACK_PROGRAM), 'every instrument automation plays PLAYBACK_PROGRAM: ' + programChanges);
+  const fingerTexts = await client.evaluate(`Array.from(document.querySelectorAll('#atHost svg text')).map(function(t){ return t.textContent; })`);
+  const symPair = (a, b) => String.fromCharCode(a, b);
+  assert.ok(fingerTexts.includes(symPair(0xED13, 0xED19)), 'butterfly bar 1 renders guitar fingering 3i');
+  assert.ok(fingerTexts.includes(symPair(0xED11, 0xED1A)), 'butterfly bar 2 renders guitar fingering 1m');
+  assert.ok(fingerTexts.includes(symPair(0xED13, 0xED1A)), 'butterfly bar 2 renders guitar fingering 3m');
+  assert.ok(!fingerTexts.includes(symPair(0xED14, 0xED12)) && !fingerTexts.includes(symPair(0xED12, 0xED13)) && !fingerTexts.includes(symPair(0xED14, 0xED13)), 'no piano-shifted fingerings (42, 23, 43) appear');
   // 오선과 타브가 같이 그려진다: 타브 글자(TAB 자리표)와 오선 음자리표 글리프
   const lightColors = await client.evaluate(`(function(){
     var fg = getComputedStyle(document.documentElement).getPropertyValue('--fg').trim().toUpperCase();
@@ -1201,7 +1208,7 @@ async function testAlphaTexSongs(client, httpPort) {
   assert.equal(view.labelHidden, false);
   assert.equal(view.bars, '3', 'the view drew the alphaTex itself (3 bars), not the 2-bar score of the song');
   assert.equal(view.status, '', 'no status line text when everything went well');
-  assert.equal(view.programs, PLAYBACK_PROGRAM, 'the original alphaTex plays as PLAYBACK_PROGRAM');
+  assert.equal(view.programs, NOTATION_PROGRAM, 'the original alphaTex notation program is NOTATION_PROGRAM');
   assert.ok(view.programChanges && view.programChanges.split(',').every(program => program === PLAYBACK_PROGRAM), 'the original alphaTex instrument automations play PLAYBACK_PROGRAM: ' + view.programChanges);
 
   // 8. 사본(alphaTex 없음)은 우리 악보에서 만든 미리보기
@@ -1212,7 +1219,7 @@ async function testAlphaTexSongs(client, httpPort) {
   assert.equal(view.label, '우리 악보에서 만든 미리보기');
   assert.equal(view.source, 'converted');
   assert.equal(view.bars, String(editedLines.length));
-  assert.equal(view.programs, PLAYBACK_PROGRAM, 'the converted preview plays as PLAYBACK_PROGRAM');
+  assert.equal(view.programs, NOTATION_PROGRAM, 'the converted preview notation program is NOTATION_PROGRAM');
   assert.ok(view.programChanges && view.programChanges.split(',').every(program => program === PLAYBACK_PROGRAM), 'the converted preview instrument automations play PLAYBACK_PROGRAM: ' + view.programChanges);
 
   // 9. 원본이 alphaTab 오류면 상태 줄에 알리고 변환 미리보기로 대신 그린다

@@ -7,6 +7,7 @@
   var SOUND_LOADING_TEXT = '소리를 불러오는 중입니다(처음 한 번만)';
   var SOUND_FAILED_TEXT = '소리를 불러오지 못했습니다. 네트워크를 확인하세요.';
   var PLAYBACK_PROGRAM = 0; // General MIDI Acoustic Grand Piano. sonivox 에서 기타 음역의 샘플이 가장 촘촘해 음높이가 또렷하다. 악보에 적힌 악기와 상관없이 모든 트랙을 이 소리로 재생한다
+  var NOTATION_PROGRAM = 24; // 기타 운지 표기용 트랙 악기. GeneralMidi.isPiano 가 거짓이어야 왼손 1~4, 오른손 p·i·m·a 로 그려진다.
   var BPM_RATIO_MIN = 0.25; // BPM 슬라이더 범위: 곡 BPM 의 이 배수(올림)부터
   var BPM_RATIO_MAX = 1.5; // 이 배수(내림)까지
   var PREFS_KEY = 'gs.alphaTab.prefs'; // 보기 창만의 소리 설정. 연습 화면의 gs.state 는 읽지도 쓰지도 않는다
@@ -244,11 +245,36 @@
     });
   }
 
-  // 모든 트랙을 PLAYBACK_PROGRAM 으로 재생한다. alphaTab 은 악보를 읽을 때(finish) 첫 박에 그때의 악기로 악기 자동화를 넣고
-  // 재생 때 그 자동화가 트랙 악기를 덮으므로, playbackInfo 와 함께 박의 악기 자동화도 바꾼다.
+  // 표기용 트랙 악기는 NOTATION_PROGRAM(기타)으로 두어 기타 운지(1~4, p·i·m·a)를 유지하고,
+  // 재생용 박의 악기 자동화(AutomationType.Instrument)만 PLAYBACK_PROGRAM 으로 바꾼다.
   function usePlaybackProgram(score){
-    score.tracks.forEach(function(track){ track.playbackInfo.program = PLAYBACK_PROGRAM; });
-    forEachInstrumentAutomation(score, function(automation){ automation.value = PLAYBACK_PROGRAM; });
+    var instrument = alphaTab.model.AutomationType.Instrument;
+    score.tracks.forEach(function(track){
+      track.playbackInfo.program = NOTATION_PROGRAM;
+      var hasInstrumentAutomation = false;
+      var firstBeat = null;
+      track.staves.forEach(function(staff){
+        staff.bars.forEach(function(bar){
+          bar.voices.forEach(function(voice){
+            voice.beats.forEach(function(beat){
+              if (!firstBeat) firstBeat = beat;
+              beat.automations.forEach(function(automation){
+                if (automation.type === instrument){
+                  automation.value = PLAYBACK_PROGRAM;
+                  hasInstrumentAutomation = true;
+                }
+              });
+            });
+          });
+        });
+      });
+      if (!hasInstrumentAutomation && firstBeat){
+        var auto = new alphaTab.model.Automation();
+        auto.type = instrument;
+        auto.value = PLAYBACK_PROGRAM;
+        firstBeat.automations.push(auto);
+      }
+    });
   }
 
   // 재생 때 실제로 악기를 바꾸는 박의 악기 자동화 값들(시험용으로 #atHost 에 적는다)
